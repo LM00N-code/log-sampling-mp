@@ -11,7 +11,8 @@
 
 var VERSION = 3;
 var CONFIG_HEADER = ['id', 'nama', 'folder_id', 'spreadsheet_id', 'foto_folder_id', 'video_folder_id', 'salt', 'pin_tim_hash', 'pin_host_hash',
-  'izin_foto', 'izin_video', 'video_max_mb', 'link_video_luar', 'aktif', 'dibuat', 'perangkat_pembuat', 'catatan'];
+  'izin_foto', 'izin_video', 'video_max_mb', 'link_video_luar', 'aktif', 'dibuat', 'perangkat_pembuat', 'catatan', 'lokasi_json', 'tim_json'];
+var LOK_RE = /^[A-Z0-9]{1,8}$/;
 var META = ['kunci', 'diperbarui_lokal', 'diterima_server', 'perangkat', 'dihapus'];
 var ID_RE = /^[A-Z0-9][A-Z0-9-]{2,23}$/;
 var TABLE_RE = /^[a-z0-9_]{1,40}$/;
@@ -107,7 +108,7 @@ function createProject_(req) {
     var salt = Utilities.getUuid();
     var p = { id: id, nama: nama, folder_id: fid, spreadsheet_id: ss.getId(), foto_folder_id: foto.getId(), video_folder_id: video.getId(), salt: salt,
       pin_tim_hash: hash_(salt, req.pinTim), pin_host_hash: hash_(salt, req.pinHost), izin_foto: 'ya', izin_video: 'tidak', video_max_mb: 1024,
-      link_video_luar: '', aktif: 'ya', dibuat: new Date(), perangkat_pembuat: dev, catatan: '' };
+      link_video_luar: '', aktif: 'ya', dibuat: new Date(), perangkat_pembuat: dev, catatan: '', lokasi_json: '', tim_json: '' };
     sh.appendRow(CONFIG_HEADER.map(function (h) { return p[h]; }));
     return { ok: true, role: 'host', project: publicProject_(p, 'host') };
   } finally { lock.releaseLock(); }
@@ -139,6 +140,18 @@ function updateConfig_(p, c) {
     if ('video_max_mb' in c) { var mb = Number(c.video_max_mb); if (!(mb >= 50 && mb <= 4096)) return { ok: false, error: 'BAD_MAX' }; cur.video_max_mb = mb; }
     if ('link_video_luar' in c) { var l = String(c.link_video_luar || '').trim(); if (l && !/^https:\/\//.test(l)) return { ok: false, error: 'BAD_LINK' }; cur.link_video_luar = l.slice(0, 500); }
     if ('nama' in c && String(c.nama).trim()) cur.nama = String(c.nama).trim().slice(0, 80);
+    if ('lokasi' in c) {
+      var L = c.lokasi, seen = {};
+      if (!Array.isArray(L) || L.length < 1 || L.length > 12) return { ok: false, error: 'BAD_LOKASI' };
+      L = L.map(function (x) { return { kode: String(x.kode || '').trim().toUpperCase(), titik: String(x.titik || '').trim().slice(0, 60), kontrol: !!x.kontrol }; });
+      for (var i = 0; i < L.length; i++) { if (!LOK_RE.test(L[i].kode) || seen[L[i].kode]) return { ok: false, error: 'BAD_LOKASI' }; seen[L[i].kode] = 1; }
+      cur.lokasi_json = JSON.stringify(L);
+    }
+    if ('tim' in c) {
+      var T = Array.isArray(c.tim) ? c.tim.map(function (x) { return String(x || '').trim().slice(0, 40); }).filter(String) : null;
+      if (!T || T.length > 60) return { ok: false, error: 'BAD_TIM' };
+      cur.tim_json = JSON.stringify(T);
+    }
     if (c.pin_tim_baru) {
       if (!validPin_(c.pin_tim_baru)) return { ok: false, error: 'BAD_PIN_FORMAT' };
       if (hash_(cur.salt, c.pin_tim_baru) === cur.pin_host_hash) return { ok: false, error: 'SAME_PIN' };
@@ -150,7 +163,8 @@ function updateConfig_(p, c) {
 }
 
 function publicProject_(p, role) {
-  var o = { id: p.id, nama: p.nama, izin_foto: p.izin_foto === 'ya', izin_video: p.izin_video === 'ya', video_max_mb: Number(p.video_max_mb) || 1024, link_video_luar: p.link_video_luar || '' };
+  var o = { id: p.id, nama: p.nama, izin_foto: p.izin_foto === 'ya', izin_video: p.izin_video === 'ya', video_max_mb: Number(p.video_max_mb) || 1024, link_video_luar: p.link_video_luar || '',
+    lokasi: parse_(p.lokasi_json), tim: parse_(p.tim_json) || [] };
   if (role === 'host') { o.spreadsheetUrl = 'https://docs.google.com/spreadsheets/d/' + p.spreadsheet_id; o.folderUrl = 'https://drive.google.com/drive/folders/' + p.folder_id; }
   return o;
 }
@@ -251,8 +265,13 @@ function finalizeVideo_(p, req) {
 function configSheet_() {
   var id = PropertiesService.getScriptProperties().getProperty('CONFIG_ID');
   if (!id) throw new Error('Server belum di-setup. Jalankan setup().');
-  return SpreadsheetApp.openById(id).getSheetByName('PROYEK');
+  var sh = SpreadsheetApp.openById(id).getSheetByName('PROYEK');
+  var head = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0].map(String);
+  var miss = CONFIG_HEADER.filter(function (h) { return head.indexOf(h) < 0; });
+  if (miss.length) sh.getRange(1, head.filter(String).length + 1, 1, miss.length).setValues([miss]);
+  return sh;
 }
+function parse_(s) { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } }
 function readProjects_(sh) {
   var n = sh.getLastRow(); if (n < 2) return [];
   var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
