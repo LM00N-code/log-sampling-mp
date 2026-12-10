@@ -1,6 +1,6 @@
 "use strict";
 /* ================= Konstanta ================= */
-const APP_VERSION = "0.6.2";
+const APP_VERSION = "0.6.3";
 const DEFAULT_LOKS = [{ kode: "LLT", titik: "JND03 (Jl. Juanda)", kontrol: false }, { kode: "LLR", titik: "Jl D", kontrol: false }, { kode: "K", titik: "Jl 7", kontrol: true }];
 const BASE_IV = ["T05", "T10", "T15", "T20"];
 const FT_IV = ["T30", "T40", "T55", "T70"];
@@ -301,7 +301,7 @@ function renderLapangan() {
   const nextIv = list.find((c) => !L.intervals[c].aktual);
   let h = "";
   if (!Sync.enabled()) h += `<div class="banner">Mode lokal — data hanya di HP ini.</div>`;
-  h += `<div class="card"><h2>${esc(e.code)} · ${lok} <span class="pill">${esc(lokInfo(lok).titik || "")}</span> ${ft ? '<span class="pill warn">FULL-TIME</span>' : ""}</h2>
+  h += `<div class="card"><h2>${esc(e.code)} · ${lok} ${ft ? '<span class="pill warn">FULL-TIME</span>' : ""}</h2>
     <div class="grid">
       <div><label>Petugas sampel</label>${personSelect(`lokasi:${L.id}:petSampel`, L.petSampel)}</div>
       <div><label>Petugas data</label>${personSelect(`lokasi:${L.id}:petData`, L.petData)}</div>
@@ -430,7 +430,7 @@ function renderEvent() {
     ${S.ah[e.code + "-AH"] && rain(S.ah[e.code + "-AH"]).mm != null ? `<p style="margin-top:8px">${rainText(S.ah[e.code + "-AH"])}</p>` : ""}
     <label style="margin-top:8px">Catatan event</label><textarea data-bind="ev:${e.code}:catatan">${esc(e.catatan)}</textarea>
   </div>`;
-  h += `<div class="card"><h2>Status lokasi (HP ini)</h2><table><tr><th>Lokasi</th><th>Runoff</th><th class="n">Botol</th><th>FB</th></tr>${lokList().map((l) => {
+  h += `<div class="card"><h2>Status lokasi</h2><table><tr><th>Lokasi</th><th>Runoff</th><th class="n">Botol</th><th>FB</th></tr>${lokList().map((l) => {
     const L = S.lokasi[lokKey(e.code, l)], fb = S.fb[`${e.code}-FB-${l}`], list = ivList(e.code, l);
     const done = L ? list.filter((c) => L.intervals[c] && L.intervals[c].aktual).length : 0;
     return `<tr><td><b>${l}</b></td><td>${L && L.runoffMulai ? fmtHM(L.runoffMulai) : "–"}</td><td class="n">${done}/${list.length}</td><td>${fb && fb.jam ? "✔" : "–"}</td></tr>`;
@@ -541,7 +541,7 @@ function renderOnboard() {
       <div id="obHelp"></div>
       <button class="pri big" style="margin-top:8px" data-act="ob-create">Buat proyek</button>`;
   }
-  h += `<p style="margin-top:14px"><a href="#" data-act="ob-local">Mode lokal</a></p></div>`;
+  h += `<p class="ob-alt"><a href="#" data-act="ob-local">Mode lokal</a></p></div>`;
   return h;
 }
 let lokEdit = null;
@@ -668,6 +668,7 @@ function needsOnboard() { return !S.settings.project && !S.settings.localMode; }
 function render() {
   renderHeader();
   const map = { lapangan: renderLapangan, event: renderEvent, traffic: renderTraffic, data: renderData, setelan: renderSetelan, pantau: renderPantau };
+  document.body.classList.toggle("onboard", needsOnboard());
   if (needsOnboard()) { $("#app").innerHTML = renderOnboard(); $("#timerbar").style.display = "none"; return; }
   $("#app").innerHTML = map[tab]();
   if (tab === "lapangan") loadThumbs();
@@ -1005,7 +1006,7 @@ function tick() {
   }
   bar.className = cls; bar.style.display = "block";
   const rc = $("#runoffClock"); if (rc) rc.textContent = fmtDur(el);
-  bar.innerHTML = `<div class="tb"><div class="tl"><i class="dot"></i><span>${sub}</span></div><span class="big">${fmtDur(el)}</span></div>`;
+  bar.innerHTML = `<div class="tb"><div class="tl"><span class="lbl">Durasi berjalan</span><span class="big">${fmtDur(el)}</span><span class="sub">${sub}</span></div><button class="stop" data-act="stamp" data-target="lokasi:${L.id}:runoffBerhenti">Berhenti</button></div>`;
   updAH();
 }
 function updAH() {
