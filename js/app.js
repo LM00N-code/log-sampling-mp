@@ -1,6 +1,6 @@
 "use strict";
 /* ================= Konstanta ================= */
-const APP_VERSION = "0.3.2";
+const APP_VERSION = "0.3.3";
 const DEFAULT_LOKS = [{ kode: "LLT", titik: "JND03 (Jl. Juanda)", kontrol: false }, { kode: "LLR", titik: "Jl D", kontrol: false }, { kode: "K", titik: "Jl 7", kontrol: true }];
 const BASE_IV = ["T05", "T10", "T15", "T20"];
 const FT_IV = ["T30", "T40", "T55", "T70"];
@@ -909,5 +909,15 @@ function updAH() {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { wakeLock = null; tick(); Sync.schedule(500); } });
   window.addEventListener("online", renderHeader); window.addEventListener("offline", renderHeader);
   Sync.schedule(1500);
-  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((reg) => {
+      reg.update().catch(() => {});
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reg.update().catch(() => {}); });
+    }).catch(() => {});
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (reloaded || document.activeElement.matches("input,textarea,select")) return;
+      reloaded = true; Store.flush().then(() => location.reload());
+    });
+  }
 })();
