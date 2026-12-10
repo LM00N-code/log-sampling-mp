@@ -1,4 +1,4 @@
-Instrument Sans, Wix Madefor Display, Source Code Pro — SIL Open Font License 1.1
+Instrument Sans, Wix Madefor Display — SIL Open Font License 1.1
 
 Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans) InstrumentSans-Italic[wdth,wght].ttf: Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)
 
