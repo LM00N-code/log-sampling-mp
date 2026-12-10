@@ -1,6 +1,6 @@
 "use strict";
 /* ================= Konstanta ================= */
-const APP_VERSION = "0.3.5";
+const APP_VERSION = "0.3.6";
 const DEFAULT_LOKS = [{ kode: "LLT", titik: "JND03 (Jl. Juanda)", kontrol: false }, { kode: "LLR", titik: "Jl D", kontrol: false }, { kode: "K", titik: "Jl 7", kontrol: true }];
 const BASE_IV = ["T05", "T10", "T15", "T20"];
 const FT_IV = ["T30", "T40", "T55", "T70"];
@@ -71,16 +71,18 @@ function lokInfo(k) { return lokDefs().find((x) => x.kode === k) || { kode: k, t
 function isKontrol(k) { return !!lokInfo(k).kontrol; }
 function videoOn() { const p = S.settings.project; return p ? p.tampil_video !== false : S.settings.tampilVideo !== false; }
 function canEditLists() { return !S.settings.project || S.settings.project.role === "host"; }
-function teamNames() { const p = S.settings.project; return [...new Set([...(p && p.tim) || [], ...S.settings.nama])].filter(Boolean); }
+function teamNames() { const p = S.settings.project; return [...new Set(p ? p.tim || [] : S.settings.nama)].filter(Boolean); }
 async function addName(n) {
-  if (!S.settings.nama.includes(n)) S.settings.nama.push(n);
   const p = S.settings.project;
-  if (p && p.role === "host" && !(p.tim || []).includes(n)) { try { await Sync.updateConfig({ tim: [...(p.tim || []), n] }); } catch (x) { toast("Tersimpan di HP; gagal kirim ke proyek: " + x.message); } }
+  if (p) {
+    if (p.role !== "host") { toast("Daftar anggota diatur host"); return; }
+    if (!(p.tim || []).includes(n)) { try { await Sync.updateConfig({ tim: [...(p.tim || []), n] }); } catch (x) { toast("Gagal menyimpan ke proyek: " + x.message); } }
+  } else if (!S.settings.nama.includes(n)) S.settings.nama.push(n);
   save();
 }
 function personSelect(bind, val) {
   const names = teamNames(), list = val && !names.includes(val) ? [val, ...names] : names;
-  return `<select data-bind="${bind}" data-person="1"><option value=""></option>${list.map((n) => `<option ${n === val ? "selected" : ""}>${esc(n)}</option>`).join("")}<option value="__new__">+ Nama lain…</option></select>`;
+  return `<select data-bind="${bind}" data-person="1"><option value=""></option>${list.map((n) => `<option ${n === val ? "selected" : ""}>${esc(n)}</option>`).join("")}${canEditLists() ? `<option value="__new__">+ Nama lain…</option>` : ""}</select>`;
 }
 function lokKey(ev, lok) { return ev + "-" + lok; }
 function isFT(ev, lok) { const e = S.events[ev]; return !!e && e.jenis === "FT-" + lok; }
@@ -355,8 +357,9 @@ function renderLapangan() {
   </div>`;
   const fts = S.foto.filter((f) => f.ev === e.code && f.lok === lok);
   h += `<div class="card"><h2>Foto</h2>
-    <div class="btnrow"><select id="fotoJenis" style="flex:2">${opts(OPS.foto, "", false)}</select><button class="pri" data-act="foto">📷 Foto</button></div>
-    <p class="muted">HP akan menawarkan kamera atau galeri. Foto dikecilkan lalu dikirim otomatis ke Drive.</p>
+    <div class="btnrow"><select id="fotoJenis" style="flex:2">${opts(OPS.foto, "", false)}</select></div>
+    <div class="btnrow" style="margin-top:8px"><button class="pri" data-act="foto" data-src="cam">📷 Kamera</button><button data-act="foto" data-src="gal">🖼 Galeri</button></div>
+    <p class="muted">Foto dikecilkan lalu dikirim otomatis ke Drive.</p>
     <div class="thumbs">${fts.map((f) => `<figure><img data-foto="${f.id}" alt="${esc(f.jenis)}"><figcaption>${esc(f.jenis)} · ${fmtHM(f.jam)} · <span class="pill ${f.status === "COMPLETE" ? "ok" : f.status === "NEEDS_ATTENTION" ? "bad" : "warn"}">${f.remote ? "dari HP lain" : FOTO_STATUS[f.status] || "menunggu"}</span> ${f.status === "NEEDS_ATTENTION" ? `<a href="#" data-act="retry-foto" data-id="${f.id}">coba lagi</a>` : ""} <a href="#" data-act="del-foto" data-id="${f.id}">hapus</a></figcaption></figure>`).join("")}</div>
     ${fts.length ? "" : `<p class="muted">Belum ada foto.</p>`}
   </div>`;
@@ -521,11 +524,10 @@ function showLog() {
   box.hidden = false;
 }
 function renderTimCard() {
-  const p = S.settings.project, proj = (p && p.tim) || [], all = teamNames();
-  return `<div class="card"><h2>Tim</h2>
-    ${all.length ? `<div class="chips">${all.map((n) => `<button data-act="del-name" data-n="${esc(n)}" title="Hapus">${esc(n)} ✕</button>`).join("")}</div>` : `<p class="muted">Belum ada nama.</p>`}
-    <div class="btnrow"><input id="newName" placeholder="Nama anggota" style="flex:3"><button class="pri" data-act="add-name">Tambah</button></div>
-    <p class="muted">${p ? (p.role === "host" ? "Daftar ini dibagikan ke semua anggota proyek." : "Nama dari host ikut tampil; nama yang kamu tambahkan hanya di HP ini.") : "Nama dipakai untuk pilihan petugas dan koordinator."}</p></div>`;
+  const edit = canEditLists(), all = teamNames();
+  return `<div class="card"><h2>Anggota tim</h2>
+    ${all.length ? `<div class="chips">${all.map((n) => edit ? `<button data-act="del-name" data-n="${esc(n)}" title="Hapus">${esc(n)} ✕</button>` : `<span class="pill">${esc(n)}</span>`).join("")}</div>` : `<p class="muted">Belum ada nama.</p>`}
+    ${edit ? `<div class="btnrow"><input id="newName" placeholder="Nama anggota" style="flex:3"><button class="pri" data-act="add-name">Tambah</button></div>` : `<p class="muted">Daftar anggota diatur host proyek.</p>`}</div>`;
 }
 function renderLokasiCard() {
   const edit = canEditLists(), list = lokEdit || lokDefs();
@@ -638,7 +640,7 @@ document.addEventListener("change", (ev) => {
   const el = ev.target, b = el.dataset.bind;
   if (el.dataset.person && el.value === "__new__") {
     const n = (prompt("Nama anggota:") || "").trim();
-    if (!n) { render(); return; }
+    if (!n || !canEditLists()) { render(); return; }
     addName(n); const r = resolve(b); r.obj[r.f] = n; touch(r.parent || r.obj); save(); render(); return;
   }
   if (b) {
@@ -733,7 +735,7 @@ document.addEventListener("click", async (ev) => {
     case "ah-open": { const ah = ensureAH(e.code); ah.lok = lok; ah.buka = nowIso(); touch(ah); save(); buzz(40); render(); toast("Collector dibuka. Tutup setelah 20 menit."); break; }
     case "add-ins": S.insiden.push({ id: uid(), ev: e.code, lok, jam: nowIso(), kode: $("#insKode").value, jenis: $("#insJenis").value, tindakan: $("#insTindakan").value, by: S.settings.device }); save(); render(); toast("Insiden dicatat"); break;
     case "del-ins": if (confirm("Hapus insiden ini?")) { S.insiden = S.insiden.filter((i) => i.id !== el.dataset.id); save(); render(); } break;
-    case "foto": pendingFoto = { ev: e.code, lok, jenis: $("#fotoJenis").value }; getGPS().catch(() => {}); $("#fotoInput").click(); break;
+    case "foto": pendingFoto = { ev: e.code, lok, jenis: $("#fotoJenis").value }; getGPS().catch(() => {}); $(el.dataset.src === "cam" ? "#fotoCam" : "#fotoInput").click(); break;
     case "retry-foto": Sync.retryPhoto(el.dataset.id); render(); break;
     case "del-foto": {
       const f = S.foto.find((x) => x.id === el.dataset.id);
@@ -798,11 +800,10 @@ document.addEventListener("click", async (ev) => {
     case "ob-mode": obMode = el.dataset.m; render(); break;
     case "add-name": { const n = $("#newName").value.trim(); if (!n) break; await addName(n); render(); break; }
     case "del-name": {
-      const n = el.dataset.n; if (!confirm(`Hapus "${n}" dari daftar?`)) break;
-      S.settings.nama = S.settings.nama.filter((x) => x !== n);
+      const n = el.dataset.n; if (!canEditLists() || !confirm(`Hapus "${n}" dari daftar?`)) break;
       const p = S.settings.project;
-      if (p && p.role === "host" && (p.tim || []).includes(n)) { try { await Sync.updateConfig({ tim: p.tim.filter((x) => x !== n) }); } catch (x) { toast(x.message); } }
-      else if (p && (p.tim || []).includes(n)) toast("Nama ini dari host; hanya host yang bisa menghapusnya");
+      if (p) { try { await Sync.updateConfig({ tim: (p.tim || []).filter((x) => x !== n) }); } catch (x) { toast(x.message); } }
+      else S.settings.nama = S.settings.nama.filter((x) => x !== n);
       save(); render(); break;
     }
     case "lok-add": {
@@ -843,6 +844,10 @@ document.addEventListener("click", async (ev) => {
           if (!f.nama || !f.id || !f.pinTim || !f.pinHost || !f.folderUrl) throw new Error("Lengkapi semua isian");
           await Sync.create(f);
         }
+        const pj = S.settings.project;
+        if (pj.role === "host" && !(pj.lokasi && pj.lokasi.length)) {
+          try { await Sync.updateConfig(Object.assign({ lokasi: S.settings.lokasiList || DEFAULT_LOKS }, !(pj.tim && pj.tim.length) && S.settings.nama.length ? { tim: S.settings.nama } : {})); } catch (x) {}
+        }
         S.settings.localMode = false; obPrefill = ""; save(); tab = "lapangan"; render();
         toast(`Tergabung ke ${S.settings.project.nama} sebagai ${S.settings.project.role}`);
       } catch (x) {
@@ -874,7 +879,7 @@ document.addEventListener("click", async (ev) => {
 });
 
 /* ================= Foto & impor ================= */
-$("#fotoInput").addEventListener("change", async (ev) => {
+const onFotoPicked = async (ev) => {
   const file = ev.target.files[0]; ev.target.value = "";
   if (!file || !pendingFoto) return;
   const ctx = pendingFoto; pendingFoto = null;
@@ -887,7 +892,9 @@ $("#fotoInput").addEventListener("change", async (ev) => {
     S.foto.push({ id, ev: ctx.ev, lok: ctx.lok, jenis: ctx.jenis, jam, nama: `${ctx.ev}-${ctx.lok}-FOTO-${slug}-${n}.jpg`, lat: fix ? fix.lat : null, lon: fix ? fix.lon : null, status: "QUEUED" });
     save(); render(); toast("Foto tersimpan di HP" + (Sync.enabled() ? ", akan dikirim" : ""));
   } catch (x) { toast(x.message); }
-});
+};
+$("#fotoInput").addEventListener("change", onFotoPicked);
+$("#fotoCam").addEventListener("change", onFotoPicked);
 let vidKey = "";
 $("#videoInput").addEventListener("change", async (ev) => {
   const file = ev.target.files[0]; ev.target.value = ""; if (!file || !vidKey) return;
