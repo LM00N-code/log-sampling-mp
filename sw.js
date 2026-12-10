@@ -1,7 +1,7 @@
 /* Service worker: app shell bisa dibuka tanpa sinyal.
    Strategi network-first tanpa cache HTTP (cache: no-cache = selalu cek ke server), saat offline pakai cache. */
-const CACHE = "log-sampling-v0.3.6";
-const SHELL = ["./", "index.html", "css/styles.css", "js/config.js", "js/store.js", "js/sync.js", "js/video.js", "js/app.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
+const CACHE = "log-sampling-v0.4.0";
+const SHELL = ["./", "index.html", "css/styles.css", "js/config.js", "js/store.js", "js/sync.js", "js/video.js", "js/template.js", "js/app.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));

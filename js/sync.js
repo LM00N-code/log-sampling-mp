@@ -49,7 +49,7 @@ const Sync = (() => {
     BAD_ID: "ID proyek 3–24 karakter: huruf besar, angka, atau tanda hubung", ID_TAKEN: "ID proyek sudah dipakai", NO_NAME: "Nama proyek wajib diisi",
     BAD_PIN_FORMAT: "PIN 4–20 karakter huruf/angka", SAME_PIN: "PIN tim dan PIN host harus berbeda", BAD_FOLDER_LINK: "Link folder Google Drive tidak dikenali",
     NO_FOLDER_ACCESS: "Server tidak bisa menulis ke folder itu", SERVER_FULL: "Server penuh, hubungi pengelola", TOO_MANY_CREATES: "Terlalu banyak percobaan membuat proyek. Coba lagi 1 jam",
-    BAD_LINK: "Link harus diawali https://", BAD_MAX: "Batas video 50–4096 MB", BAD_ORIGIN: "Alamat aplikasi tidak diizinkan server", BAD_LOKASI: "Daftar lokasi tidak valid (kode unik 1–8 huruf/angka, maks 12)", BAD_TIM: "Daftar nama tidak valid",
+    BAD_LINK: "Link harus diawali https://", BAD_MAX: "Batas video 50–4096 MB", BAD_ORIGIN: "Alamat aplikasi tidak diizinkan server", BAD_LOKASI: "Daftar lokasi tidak valid (kode unik 1–8 huruf/angka, maks 12)", BAD_TIM: "Daftar nama tidak valid", BAD_TEMPLATE: "Template tidak valid atau terlalu besar",
   };
   async function call(body, ep) {
     const url = ep || endpoint();
