@@ -65,42 +65,42 @@ function tplGet(path) { let o = tplEdit || tpl(); for (const p of path.split("."
 /* Daftar pilihan bergaya "Anggota tim": chip dengan ✕ + kotak isi + Tambah (bisa banyak sekaligus dipisah koma). */
 function chipList(path, arr, ph) {
   const a = arr || [];
-  return `<div class="chipedit">${a.length ? `<div class="chips">${a.map((x, i) => `<button data-act="tpl-chip-del" data-path="${path}" data-i="${i}" title="Hapus">${esc(x)} ✕</button>`).join("")}</div>` : `<p class="muted">Belum ada.</p>`}
-    <div class="btnrow"><input placeholder="${esc(ph || "Tambah pilihan (pisahkan koma untuk banyak)")}" style="flex:3"><button data-act="tpl-chip-add" data-path="${path}">Tambah</button></div></div>`;
+  return `<div class="chipedit">${a.length ? `<div class="chips">${a.map((x, i) => `<button data-act="tpl-chip-del" data-path="${path}" data-i="${i}" title="Hapus">${esc(x)} ✕</button>`).join("")}</div>` : ``}
+    <div class="btnrow"><input placeholder="${esc(ph || "Tambah (pisahkan koma)")}" style="flex:3"><button data-act="tpl-chip-add" data-path="${path}">Tambah</button></div></div>`;
 }
 function renderTemplateCard() {
-  if (!canEditLists()) return `<div class="card"><h2>Template formulir</h2><p class="muted">Isian dan pilihan formulir diatur host proyek.</p></div>`;
+  if (!canEditLists()) return `<div class="card"><h2>Template</h2><p class="muted">Diatur host.</p></div>`;
   const t = tplEdit || tpl(), dirty = !!tplEdit;
   const fieldChips = (iv, i) => `<div class="chips" style="margin:4px 0 0">${t.fieldInterval.map((f) => { const on = !Array.isArray(iv.fields) || iv.fields.includes(f.id); return `<button class="${on ? "on" : ""}" data-act="tpl-ivf" data-i="${i}" data-f="${esc(f.id)}">${esc(f.label)}</button>`; }).join("")}</div>`;
   const fieldRow = (f, i, list) => `<div class="iv">
       <div class="grid"><div><label>Label</label><input data-tpl="${list}.${i}.label" value="${esc(f.label)}"></div>
       <div><label>Tipe</label><select data-tpl="${list}.${i}.tipe">${(list === "kondisi" ? ["pilihan", "multi", "teks", "angka"] : ["angka", "teks", "pilihan"]).map((x) => `<option ${x === f.tipe ? "selected" : ""}>${x}</option>`).join("")}</select></div></div>
       ${f.tipe === "pilihan" || f.tipe === "multi" ? `<label style="margin-top:6px">Pilihan</label>${chipList(`${list}.${i}.opsi`, f.opsi)}` : ""}
-      ${list === "fieldInterval" && f.tipe === "angka" ? `<label class="chk"><input type="checkbox" data-tpl="${list}.${i}.stopwatch" ${f.stopwatch ? "checked" : ""}>Tombol stopwatch</label>` : ""}
-      <div class="btnrow" style="margin-top:6px"><button class="sm" data-act="tpl-move" data-list="${list}" data-i="${i}" data-d="-1">↑</button><button class="sm" data-act="tpl-move" data-list="${list}" data-i="${i}" data-d="1">↓</button><button class="sm bad" data-act="tpl-del" data-list="${list}" data-i="${i}">Hapus</button></div></div>`;
-  return `<div class="card"><h2>Template formulir</h2>
-    <p class="muted">${S.settings.project ? "Diterapkan ke semua anggota proyek setelah disimpan." : "Berlaku di HP ini (mode lokal)."} Data lama tidak terhapus bila isian diubah.</p>
-    <h3>Kartu yang ditampilkan</h3>
+      ${list === "fieldInterval" && f.tipe === "angka" ? `<label class="chk"><input type="checkbox" data-tpl="${list}.${i}.stopwatch" ${f.stopwatch ? "checked" : ""}>Stopwatch</label>` : ""}
+      <div class="btnrow" style="margin-top:6px"><button class="sm" data-act="tpl-move" data-list="${list}" data-i="${i}" data-d="-1">Naik</button><button class="sm" data-act="tpl-move" data-list="${list}" data-i="${i}" data-d="1">Turun</button><button class="sm bad" data-act="tpl-del" data-list="${list}" data-i="${i}">Hapus</button></div></div>`;
+  return `<div class="card"><h2>Template</h2>
+    
+    <h3>Kartu</h3>
     <div class="grid">${Object.keys(KARTU_NAMA).map((k) => `<label class="chk"><input type="checkbox" data-tpl="kartu.${k}" ${t.kartu[k] ? "checked" : ""}>${KARTU_NAMA[k]}</label>`).join("")}</div>
-    <label style="margin-top:6px">Lokasi penampung air hujan</label><select data-tpl="airHujanLokasi">${opts(lokList(), t.airHujanLokasi, false)}</select>
-    <h3>Interval sampel</h3><p class="muted">Kode T + menit sejak runoff (mis. T05). Ketuk isian untuk memilih data yang dicatat di interval itu.</p>
+    <label style="margin-top:6px">Lokasi penampung hujan</label><select data-tpl="airHujanLokasi">${opts(lokList(), t.airHujanLokasi, false)}</select>
+    <h3>Interval</h3>
     ${t.interval.map((iv, i) => `<div class="iv"><div class="btnrow"><input data-tpl="interval.${i}.kode" value="${esc(iv.kode)}" style="flex:2"><button class="sm bad" data-act="tpl-del" data-list="interval" data-i="${i}">Hapus</button></div>${fieldChips(iv, i)}</div>`).join("")}
-    <div class="btnrow"><input id="tplNewIv" placeholder="mis. T25" style="flex:2"><button data-act="tpl-add-iv">+ Interval</button></div>
-    <label style="margin-top:8px">Interval lanjutan full-time</label>${chipList("intervalFT", t.intervalFT, "mis. T30, T40")}
-    <label>Tambahan tiap tombol "+ interval" full-time (menit)</label><input inputmode="numeric" data-tpl="ftTambah" value="${esc(t.ftTambah)}">
-    <h3>Data per interval</h3>
+    <div class="btnrow"><input id="tplNewIv" placeholder="mis. T25" style="flex:2"><button data-act="tpl-add-iv">Tambah</button></div>
+    <label style="margin-top:8px">Interval full-time</label>${chipList("intervalFT", t.intervalFT, "mis. T30, T40")}
+    <label>Tambahan full-time (menit)</label><input inputmode="numeric" data-tpl="ftTambah" value="${esc(t.ftTambah)}">
+    <h3>Isian per interval</h3>
     ${t.fieldInterval.map((f, i) => fieldRow(f, i, "fieldInterval")).join("")}
-    <div class="btnrow"><input id="tplNewF" placeholder="Nama isian baru" style="flex:2"><button data-act="tpl-add-f" data-list="fieldInterval">+ Isian</button></div>
-    <label class="chk" style="margin-top:6px"><input type="checkbox" data-tpl="debit" ${t.debit ? "checked" : ""}>Hitung debit Q = V/t (butuh isian V dan t)</label>
-    <label style="margin-top:6px">Botol per interval</label>${chipList("botol", t.botol, "mis. COD")}
+    <div class="btnrow"><input id="tplNewF" placeholder="Isian baru" style="flex:2"><button data-act="tpl-add-f" data-list="fieldInterval">Tambah</button></div>
+    <label class="chk" style="margin-top:6px"><input type="checkbox" data-tpl="debit" ${t.debit ? "checked" : ""}>Debit Q = V/t</label>
+    <label style="margin-top:6px">Botol</label>${chipList("botol", t.botol, "mis. COD")}
     <h3>Kondisi lokasi</h3>
     ${t.kondisi.map((f, i) => fieldRow(f, i, "kondisi")).join("")}
-    <div class="btnrow"><input id="tplNewK" placeholder="Nama kondisi baru" style="flex:2"><button data-act="tpl-add-f" data-list="kondisi">+ Kondisi</button></div>
-    <h3>Pilihan lain</h3>
-    <label>Jenis insiden</label>${chipList("insiden", t.insiden)}
-    <label style="margin-top:8px">Jenis foto</label>${chipList("foto", t.foto)}
+    <div class="btnrow"><input id="tplNewK" placeholder="Kondisi baru" style="flex:2"><button data-act="tpl-add-f" data-list="kondisi">Tambah</button></div>
+    <h3>Pilihan</h3>
+    <label>Insiden</label>${chipList("insiden", t.insiden)}
+    <label style="margin-top:8px">Foto</label>${chipList("foto", t.foto)}
     <label style="margin-top:8px">Alat field blank</label>${chipList("alatFB", t.alatFB)}
-    <div class="btnrow" style="margin-top:10px">${dirty ? `<button class="pri" data-act="tpl-save">Simpan template</button><button data-act="tpl-cancel">Batal</button>` : ""}<button data-act="tpl-reset">Kembalikan ke template awal</button></div></div>`;
+    <div class="btnrow" style="margin-top:10px">${dirty ? `<button class="pri" data-act="tpl-save">Simpan</button><button data-act="tpl-cancel">Batal</button>` : ""}<button data-act="tpl-reset">Template awal</button></div></div>`;
 }
 function tplSet(path, value) {
   const t = tplWork(), parts = path.split(".");

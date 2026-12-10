@@ -1,6 +1,6 @@
 "use strict";
 /* ================= Konstanta ================= */
-const APP_VERSION = "0.4.1";
+const APP_VERSION = "0.5.0";
 const DEFAULT_LOKS = [{ kode: "LLT", titik: "JND03 (Jl. Juanda)", kontrol: false }, { kode: "LLR", titik: "Jl D", kontrol: false }, { kode: "K", titik: "Jl 7", kontrol: true }];
 const BASE_IV = ["T05", "T10", "T15", "T20"];
 const FT_IV = ["T30", "T40", "T55", "T70"];
@@ -135,7 +135,7 @@ function rain(a) {
   const mm = luas && v != null ? (v / luas) * 10 : null, inten = mm != null && menit ? mm / (menit / 60) : null;
   return { luas, menit: round(menit, 1), mm, inten };
 }
-function rainText(a) { const r = rain(a); return r.mm == null ? "Isi diameter dan volume untuk menghitung" : `Luas ${fmtN(r.luas, 1)} cm² · curah hujan <b>${fmtN(r.mm, 2)} mm</b>${r.inten != null ? ` · intensitas <b>${fmtN(r.inten, 1)} mm/jam</b>` : ""}`; }
+function rainText(a) { const r = rain(a); return r.mm == null ? "Curah hujan: isi diameter dan volume" : `Luas ${fmtN(r.luas, 1)} cm² · curah hujan <b>${fmtN(r.mm, 2)} mm</b>${r.inten != null ? ` · intensitas <b>${fmtN(r.inten, 1)} mm/jam</b>` : ""}`; }
 function trCounts(T) {
   const c = {}; T.segs.forEach((s) => (c[s] = { MC: 0, LV: 0, HV: 0, O: 0 }));
   T.log.forEach((x) => { if (c[x.seg]) c[x.seg][x.k] += x.d; });
@@ -283,24 +283,23 @@ function fieldInput(f, bind, val, extra) {
 }
 function renderLapangan() {
   const e = curEv();
-  if (!e) return `<div class="card empty">Belum ada event.<br><br><button class="pri" data-act="new-event">+ Buat event baru</button></div>`;
+  if (!e) return `<div class="card empty">Belum ada event<br><br><button class="pri" data-act="new-event">Buat event</button></div>`;
   const T = tpl(), K = T.kartu;
   const lok = curLok(), L = ensureLok(e.code, lok), fb = ensureFB(e.code, lok), ft = isFT(e.code, lok);
   const collector = collectorLok(), holdAH = K.airHujan && collector === lok, ah = ensureAH(e.code), list = ivList(e.code, lok), pj = S.settings.project || {};
   const nextIv = list.find((c) => !L.intervals[c].aktual);
   let h = "";
-  if (!Sync.enabled()) h += `<div class="banner">Mode lokal: data hanya tersimpan di HP ini. Gabung ke proyek lewat tab Setelan supaya data terkirim.</div>`;
+  if (!Sync.enabled()) h += `<div class="banner">Mode lokal — data hanya di HP ini.</div>`;
   h += `<div class="card"><h2>${esc(e.code)} · ${lok} <span class="pill">${esc(lokInfo(lok).titik || "")}</span> ${ft ? '<span class="pill warn">FULL-TIME</span>' : ""}</h2>
     <div class="grid">
       <div><label>Petugas sampel</label>${personSelect(`lokasi:${L.id}:petSampel`, L.petSampel)}</div>
       <div><label>Petugas data</label>${personSelect(`lokasi:${L.id}:petData`, L.petData)}</div>
     </div>
-    <h3>Koordinat titik</h3>
-    <div class="btnrow"><div class="muted" style="flex:2">${L.gps ? `${L.gps.lat.toFixed(6)}, ${L.gps.lon.toFixed(6)} (±${L.gps.acc} m) · ${fmtHM(L.gps.t)}` : "Belum diambil"}</div><button class="sm" data-act="gps">📍 Ambil GPS</button></div>
+    <div class="btnrow" style="margin-top:10px"><div class="muted code" style="flex:2">${L.gps ? `${L.gps.lat.toFixed(6)}, ${L.gps.lon.toFixed(6)} ±${L.gps.acc} m` : "GPS belum diambil"}</div><button class="sm" data-act="gps">Ambil GPS</button></div>
   </div>`;
   h += `<div class="card"><h2>Runoff</h2>`;
-  if (!L.runoffMulai) h += `<button class="ok big" data-act="runoff-start">▶ RUNOFF MULAI</button><p class="muted">Tekan saat limpasan pertama terlihat. Timer interval dimulai dari sini.</p>`;
-  else h += `<div class="btnrow"><div>Mulai ${timeChip(L.runoffMulai, "lokasi:" + L.id + ":runoffMulai", L.runoffMulaiEdit)}</div><div>Berhenti ${L.runoffBerhenti ? timeChip(L.runoffBerhenti, "lokasi:" + L.id + ":runoffBerhenti", L.runoffBerhentiEdit) : `<button class="sm" data-act="stamp" data-target="lokasi:${L.id}:runoffBerhenti">⏹ Runoff berhenti</button>`}</div></div>`;
+  if (!L.runoffMulai) h += `<button class="ok big" data-act="runoff-start">Runoff mulai</button>`;
+  else h += `<div class="btnrow"><div>Mulai ${timeChip(L.runoffMulai, "lokasi:" + L.id + ":runoffMulai", L.runoffMulaiEdit)}</div><div>Berhenti ${L.runoffBerhenti ? timeChip(L.runoffBerhenti, "lokasi:" + L.id + ":runoffBerhenti", L.runoffBerhentiEdit) : `<button class="sm" data-act="stamp" data-target="lokasi:${L.id}:runoffBerhenti">Berhenti</button>`}</div></div>`;
   h += `</div>`;
   if (K.fieldBlank) h += `<div class="card"><h2>Field blank</h2>
     <div class="grid3">
@@ -319,31 +318,31 @@ function renderLapangan() {
         <div><label>Jam buka</label>${ah.buka ? timeChip(ah.buka, "ah:" + ah.id + ":buka", ah.bukaEdit) : `<button class="sm ok" data-act="ah-open">Buka penampung</button>`}</div>
         <div><label>Jam tutup ${rem != null ? `<span class="pill ${rem <= 0 ? "bad" : ""}" id="ahRem">${rem > 0 ? "sisa " + fmtDur(rem) : "waktunya tutup!"}</span>` : ""}</label>${ah.tutup ? timeChip(ah.tutup, "ah:" + ah.id + ":tutup", ah.tutupEdit) : `<button class="sm" data-act="stamp" data-target="ah:${ah.id}:tutup" ${ah.buka ? "" : "disabled"}>Tutup penampung</button>`}</div>
         <div><label>Volume tertampung (mL)</label><input inputmode="decimal" data-bind="ah:${ah.id}:volume" value="${esc(ah.volume)}"></div>
-        ${K.curahHujan ? `<div><label>Alat penampung</label><input data-bind="ah:${ah.id}:alat" value="${esc(ah.alat)}" placeholder="mis. corong stainless"></div>
+        ${K.curahHujan ? `<div><label>Alat penampung</label><input data-bind="ah:${ah.id}:alat" value="${esc(ah.alat)}"></div>
         <div><label>Diameter mulut (cm)</label><input inputmode="decimal" data-bind="ah:${ah.id}:diam" value="${esc(ah.diam)}"></div>` : ""}
         <div><label>Catatan</label><input data-bind="ah:${ah.id}:catatan" value="${esc(ah.catatan)}"></div>
       </div>
       ${K.curahHujan ? `<p class="muted" id="ahCalc" style="margin-top:8px">${rainText(ah)}</p>` : ""}</div>`;
   } else if (K.airHujan) {
-    h += `<div class="card"><h2>Air hujan${K.curahHujan ? " & curah hujan" : ""}</h2><p class="muted">Penampung air hujan dicatat di lokasi <b>${esc(collector)}</b>. Pilih lokasi ${esc(collector)} di atas untuk mengisinya.</p></div>`;
+    h += `<div class="card"><h2>Air hujan${K.curahHujan ? " & curah hujan" : ""}</h2><p class="muted">Dicatat di lokasi ${esc(collector)}.</p></div>`;
   }
   h += `<div class="card"><h2>Sampel per interval</h2>`;
   list.forEach((c) => {
     const iv = L.intervals[c], tgt = targetIso(L, c), fs = fieldsFor(c), deb = hasDebit(c);
     const q = deb && num(iv.V) && num(iv.t) ? num(iv.V) / num(iv.t) : null;
     h += `<div class="iv ${iv.aktual ? "done" : ""} ${c === nextIv && L.runoffMulai ? "next" : ""}">
-      <div class="ivhead"><b>${c}</b><span class="muted">target ${tgt ? fmtHM(tgt) : "–"}</span>
-        ${iv.aktual ? timeChip(iv.aktual, `iv:${L.id}:${c}:aktual`, iv.aktualEdit) : `<button class="pri sm" data-act="take" data-iv="${c}" ${L.runoffMulai ? "" : "disabled"}>Ambil sampel</button>`}</div>
+      <div class="ivhead"><b>${c}</b><span class="muted code">${tgt ? fmtHM(tgt) : ""}</span>
+        ${iv.aktual ? timeChip(iv.aktual, `iv:${L.id}:${c}:aktual`, iv.aktualEdit) : `<button class="pri sm" data-act="take" data-iv="${c}" ${L.runoffMulai ? "" : "disabled"}>Ambil</button>`}</div>
       ${T.botol.length ? `<div class="btnrow" style="margin-bottom:8px">${T.botol.map((b) => `<label class="chk"><input type="checkbox" data-bind="iv:${L.id}:${c}:botol_${b}" ${iv["botol_" + b] ? "checked" : ""}>Botol ${esc(b)}</label>`).join("")}</div>` : ""}
       <div class="grid3">${fs.filter((f) => f.tipe !== "teks").map((f) => {
         const swOn = f.stopwatch && sw && sw.key === L.id + ":" + c + ":" + f.id;
-        const extra = f.stopwatch ? `<button class="sm ${swOn ? "bad" : ""}" data-act="sw" data-iv="${c}" data-f="${esc(f.id)}" title="Stopwatch">${swOn ? "■" : "⏱"}</button>` : "";
+        const extra = f.stopwatch ? `<button class="sm ${swOn ? "bad" : ""}" data-act="sw" data-iv="${c}" data-f="${esc(f.id)}" title="Stopwatch">${swOn ? "Stop" : "Ukur"}</button>` : "";
         return `<div><label>${esc(f.label)}</label>${fieldInput(f, `iv:${L.id}:${c}:${f.id}`, iv[f.id], extra)}</div>`;
       }).join("")}${deb ? `<div><label>Q (L/detik)</label><input readonly value="${q != null ? fmtN(q, 4) : ""}" id="q-${c}"></div>` : ""}</div>
       ${fs.filter((f) => f.tipe === "teks").map((f) => `<label style="margin-top:8px">${esc(f.label)}</label>${fieldInput(f, `iv:${L.id}:${c}:${f.id}`, iv[f.id])}`).join("")}
     </div>`;
   });
-  if (ft) h += `<button class="sm" data-act="add-iv">+ Tambah interval (+${T.ftTambah} menit)</button>`;
+  if (ft) h += `<button class="sm" data-act="add-iv">+ ${T.ftTambah} menit</button>`;
   h += `</div>`;
   if (K.kondisi && T.kondisi.length) {
     h += `<div class="card"><h2>Kondisi lokasi</h2>`;
@@ -358,36 +357,35 @@ function renderLapangan() {
   }
   if (!isKontrol(lok) && videoOn()) {
     h += `<div class="card"><h2>Video traffic</h2>
-      <p class="muted">${ft ? "Full-time: rekam sampai sampling selesai." : "Rekam 20 menit sejak runoff."}</p>
-      ${pj.link_video_luar ? `<a class="btnlink" href="${esc(pj.link_video_luar)}" target="_blank" rel="noopener">📂 Buka folder upload dosen</a>` : ""}
+            ${pj.link_video_luar ? `<a class="btnlink" href="${esc(pj.link_video_luar)}" target="_blank" rel="noopener">Folder upload dosen</a>` : ""}
       <div class="grid">
         <div><label>Video mulai</label>${L.vidMulai ? timeChip(L.vidMulai, "lokasi:" + L.id + ":vidMulai", L.vidMulaiEdit) : `<button class="sm" data-act="stamp" data-target="lokasi:${L.id}:vidMulai">Catat mulai</button>`}</div>
         <div><label>Video selesai</label>${L.vidSelesai ? timeChip(L.vidSelesai, "lokasi:" + L.id + ":vidSelesai", L.vidSelesaiEdit) : `<button class="sm" data-act="stamp" data-target="lokasi:${L.id}:vidSelesai">Catat selesai</button>`}</div>
         <div><label>Status video</label><select data-bind="lokasi:${L.id}:video">${opts(OPS.video, L.video, false)}</select></div>
-        <div><label>Link (opsional)</label><input data-bind="lokasi:${L.id}:link" value="${esc(L.link)}"></div>
+        <div><label>Link</label><input data-bind="lokasi:${L.id}:link" value="${esc(L.link)}"></div>
       </div>${pj.izin_video ? videoUploadBox(e.code, lok) : ""}</div>`;
   } else if (isKontrol(lok)) {
-    h += `<div class="card"><h2>Kendaraan di kontrol</h2><label class="chk"><input type="checkbox" data-bind="lokasi:${L.id}:adaKendaraan" ${L.adaKendaraan ? "checked" : ""}>Ada kendaraan lewat selama sampling</label></div>`;
+    h += `<div class="card"><h2>Kendaraan di kontrol</h2><label class="chk"><input type="checkbox" data-bind="lokasi:${L.id}:adaKendaraan" ${L.adaKendaraan ? "checked" : ""}>Ada kendaraan lewat</label></div>`;
   }
   if (K.insiden) {
     const ins = S.insiden.filter((i) => i.ev === e.code && i.lok === lok);
     h += `<div class="card"><h2>Insiden</h2>
-      ${ins.length ? `<table><tr><th>Jam</th><th>Kode</th><th>Kejadian</th><th>Tindakan</th><th></th></tr>${ins.map((i) => `<tr><td>${fmtHM(i.jam)}</td><td class="code">${esc(String(i.kode).replace(e.code + "-" + lok + "-", ""))}</td><td>${esc(i.jenis)}</td><td>${esc(i.tindakan)}</td><td><button class="sm" data-act="del-ins" data-id="${i.id}">✕</button></td></tr>`).join("")}</table>` : `<p class="muted">Belum ada insiden.</p>`}
+      ${ins.length ? `<table><tr><th>Jam</th><th>Kode</th><th>Kejadian</th><th>Tindakan</th><th></th></tr>${ins.map((i) => `<tr><td>${fmtHM(i.jam)}</td><td class="code">${esc(String(i.kode).replace(e.code + "-" + lok + "-", ""))}</td><td>${esc(i.jenis)}</td><td>${esc(i.tindakan)}</td><td><button class="sm" data-act="del-ins" data-id="${i.id}">✕</button></td></tr>`).join("")}</table>` : ``}
       <hr><div class="grid">
         <div><label>Untuk</label><select id="insKode">${[...list.map((c) => [sampleCode(e.code, lok, c), "Sampel " + c]), ...(K.fieldBlank ? [[fb.id, "Field blank"]] : []), ...(holdAH ? [[ah.id, "Air hujan"]] : []), ["(umum)", "Umum"]].map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("")}</select></div>
         <div><label>Kejadian</label><select id="insJenis">${opts(T.insiden, "", false)}</select></div>
       </div>
-      <label style="margin-top:8px">Tindakan</label><input id="insTindakan" placeholder="mis. diganti botol cadangan">
-      <button class="pri" style="margin-top:8px;width:100%" data-act="add-ins">+ Catat insiden (jam otomatis)</button>
+      <label style="margin-top:8px">Tindakan</label><input id="insTindakan">
+      <button class="pri" style="margin-top:8px;width:100%" data-act="add-ins">Catat insiden</button>
     </div>`;
   }
   if (K.foto) {
     const fts = S.foto.filter((f) => f.ev === e.code && f.lok === lok);
     h += `<div class="card"><h2>Foto</h2>
       <div class="btnrow"><select id="fotoJenis" style="flex:2">${opts(T.foto, "", false)}</select></div>
-      <div class="btnrow" style="margin-top:8px"><button class="pri" data-act="foto" data-src="cam">📷 Kamera</button><button data-act="foto" data-src="gal">🖼 Galeri</button></div>
+      <div class="btnrow" style="margin-top:8px"><button class="pri" data-act="foto" data-src="cam">Kamera</button><button data-act="foto" data-src="gal">Galeri</button></div>
       <div class="thumbs">${fts.map((f) => `<figure><img data-foto="${f.id}" alt="${esc(f.jenis)}"><figcaption>${esc(f.jenis)} · ${fmtHM(f.jam)} · <span class="pill ${f.status === "COMPLETE" ? "ok" : f.status === "NEEDS_ATTENTION" ? "bad" : "warn"}">${f.remote ? "dari HP lain" : FOTO_STATUS[f.status] || "menunggu"}</span> ${f.status === "NEEDS_ATTENTION" ? `<a href="#" data-act="retry-foto" data-id="${f.id}">coba lagi</a>` : ""} <a href="#" data-act="del-foto" data-id="${f.id}">hapus</a></figcaption></figure>`).join("")}</div>
-      ${fts.length ? "" : `<p class="muted">Belum ada foto.</p>`}
+      
     </div>`;
   }
   return h;
@@ -398,8 +396,8 @@ function renderEvent() {
   const e = curEv(), codes = Object.keys(S.events).sort();
   let h = `<div class="card"><h2>Daftar event</h2>`;
   h += codes.length ? `<table><tr><th>Kode</th><th>Jenis</th><th>Tanggal</th><th>Status</th></tr>${codes.map((c) => { const x = S.events[c]; return `<tr data-act="pick-event" data-ev="${c}" style="cursor:pointer"><td><b>${c}</b></td><td>${esc(x.jenis)}</td><td>${esc(x.tanggal)}</td><td>${esc(x.status)}</td></tr>`; }).join("")}</table>` : `<p class="muted">Belum ada event.</p>`;
-  h += `<button class="pri" style="margin-top:10px;width:100%" data-act="new-event">+ Event baru (${nextEventCode()})</button>
-    <p class="muted">Semua HP memakai kode event yang sama (diumumkan koordinator), supaya data 3 lokasi tergabung di server.</p></div>`;
+  h += `<button class="pri" style="margin-top:10px;width:100%" data-act="new-event">Event baru · ${nextEventCode()}</button>
+    </div>`;
   if (!e) return h;
   h += `<div class="card"><h2>Detail ${e.code}</h2>
     <div class="grid">
@@ -412,7 +410,7 @@ function renderEvent() {
       <div><label>Koordinator</label>${personSelect(`ev:${e.code}:koordinator`, e.koordinator)}</div>
       <div><label>Status event</label><select data-bind="ev:${e.code}:status">${opts(OPS.statusEvent, e.status, false)}</select></div>
     </div>
-    ${S.ah[e.code + "-AH"] && rain(S.ah[e.code + "-AH"]).mm != null ? `<p style="margin-top:8px">🌧 ${rainText(S.ah[e.code + "-AH"])}</p>` : ""}
+    ${S.ah[e.code + "-AH"] && rain(S.ah[e.code + "-AH"]).mm != null ? `<p style="margin-top:8px">${rainText(S.ah[e.code + "-AH"])}</p>` : ""}
     <label style="margin-top:8px">Catatan event</label><textarea data-bind="ev:${e.code}:catatan">${esc(e.catatan)}</textarea>
   </div>`;
   h += `<div class="card"><h2>Status lokasi (HP ini)</h2><table><tr><th>Lokasi</th><th>Runoff</th><th class="n">Botol</th><th>FB</th></tr>${lokList().map((l) => {
@@ -436,17 +434,17 @@ function renderTraffic() {
   const grand = OPS.kend.reduce((a, k) => a + totAll[k], 0), sp = T.speeds.map((x) => x.kmh);
   return `<div class="card"><h2>Hitung dari video ${e.code}</h2>
     <div class="chips">${lokList().map((l) => `<button data-act="tr-lok" data-lok="${l}" class="${l === trLok ? "on" : ""}">${l}</button>`).join("")}</div>
-    ${isKontrol(trLok) ? `<p class="muted">Kontrol: panduan tidak mewajibkan hitung penuh. Pakai bila ingin mencatat kendaraan yang sempat lewat.</p>` : ""}
-    <div class="chips">${T.segs.map((s) => `<button data-act="tr-seg" data-seg="${s}" class="${s === trSeg ? "on" : ""}">${s} mnt</button>`).join("")}<button data-act="tr-addseg">+ segmen</button></div>
+    ${isKontrol(trLok) ? "" : ""}
+    <div class="chips">${T.segs.map((s) => `<button data-act="tr-seg" data-seg="${s}" class="${s === trSeg ? "on" : ""}">${s} mnt</button>`).join("")}<button data-act="tr-addseg">+</button></div>
     <div class="tally">${OPS.kend.map((k) => `<button class="t-${k}" data-act="tally" data-k="${k}"><small>${KEND_NAMA[k]}</small>${k}<span>${cur[k]}</span></button>`).join("")}</div>
-    <div class="btnrow" style="margin-top:10px"><button data-act="tr-undo">↶ Urungkan</button></div>
+    <div class="btnrow" style="margin-top:10px"><button data-act="tr-undo">Urungkan</button></div>
   </div>
   <div class="card"><h2>Rekap ${trLok}</h2>
     <table><tr><th>Segmen</th>${OPS.kend.map((k) => `<th class="n">${k}</th>`).join("")}<th class="n">Total</th></tr>
     ${T.segs.map((s) => `<tr><td>${s}</td>${OPS.kend.map((k) => `<td class="n">${C[s][k]}</td>`).join("")}<td class="n"><b>${segTot(s)}</b></td></tr>`).join("")}
     <tr><td><b>Total</b></td>${OPS.kend.map((k) => `<td class="n"><b>${totAll[k]}</b></td>`).join("")}<td class="n"><b>${grand}</b></td></tr>
     <tr><td>Komposisi</td>${OPS.kend.map((k) => `<td class="n">${grand ? fmtN((100 * totAll[k]) / grand, 1) + "%" : ""}</td>`).join("")}<td></td></tr></table>
-    <p><b>Kendaraan/jam (0–20 mnt):</b> ${tot20 * 3} <span class="muted">(${tot20} × 3)</span></p>
+    <p><span class="muted">Kendaraan/jam (0–20 mnt)</span> <b class="code">${tot20 * 3}</b></p>
   </div>
 `;
 }
@@ -466,20 +464,20 @@ function renderData() {
       <tr><td>Foto menunggu</td><td class="n"><b>${st.pendingFoto}</b>${st.failedFoto ? ` (${st.failedFoto} perlu dicek)` : ""}</td></tr>
       <tr><td>Terakhir berhasil</td><td class="n">${ago(st.lastOk)}</td></tr>
       ${st.lastError ? `<tr><td>Error terakhir</td><td class="n" style="color:var(--bad)">${esc(st.lastError)}</td></tr>` : ""}
-    </table><button class="pri" style="margin-top:8px;width:100%" data-act="sync-now" ${st.running ? "disabled" : ""}>${st.running ? "Mengirim…" : "Kirim sekarang"}</button>`
-    : `<p class="muted">Belum tersambung. Isi alamat server dan PIN di tab Setelan.</p>`}
+    </table><button class="pri" style="margin-top:8px;width:100%" data-act="sync-now" ${st.running ? "disabled" : ""}>${st.running ? "Mengirim…" : "Kirim"}</button>`
+    : `<p class="muted">Mode lokal.</p>`}
   </div>
-  <div class="card"><h2>Ekspor tabel (CSV)</h2>
+  <div class="card"><h2>Ekspor CSV</h2>
     <table><tr><th>Tabel</th><th class="n">Baris</th><th></th></tr>${Object.keys(T).map((k) => `<tr><td>${k}</td><td class="n">${T[k].length - 1}</td><td><button class="sm" data-act="csv" data-t="${k}">Unduh</button></td></tr>`).join("")}</table></div>
   <div class="card"><h2>Cadangan</h2>
-    <p class="muted">Ekspor JSON untuk cadangan atau menggabungkan data HP lain secara manual (foto tidak ikut).</p>
+    
     <div class="btnrow"><button class="pri" data-act="export-json">Ekspor JSON</button><button data-act="share-json">Bagikan</button><button data-act="import-json">Impor JSON</button></div>
-    <div class="btnrow" style="margin-top:8px"><button data-act="dl-foto">Unduh semua foto (${S.foto.filter((f) => !f.remote).length})</button></div>
+    <div class="btnrow" style="margin-top:8px"><button data-act="dl-foto">Unduh foto (${S.foto.filter((f) => !f.remote).length})</button></div>
   </div>
-  <div class="card"><h2>Pesan status grup</h2>
-    <div class="btnrow"><button data-act="copy-status" data-k="merah">Salin status MERAH</button><button data-act="copy-status" data-k="selesai">Salin status SELESAI</button></div>
+  <div class="card"><h2>Pesan grup</h2>
+    <div class="btnrow"><button data-act="copy-status" data-k="merah">Status MERAH</button><button data-act="copy-status" data-k="selesai">Status SELESAI</button></div>
   </div>
-  <div class="card"><h2>Hapus dari HP ini</h2><p class="muted">Hanya menghapus salinan di HP ini. Data yang sudah terkirim tetap ada di server.</p>
+  <div class="card"><h2>Hapus dari HP</h2>
     <div class="btnrow"><button class="bad" data-act="del-event">Hapus event ${esc(S.settings.cur.ev)}</button><button class="bad" data-act="wipe">Hapus semua data</button></div></div>`;
 }
 
@@ -490,17 +488,17 @@ function renderSetelan() {
   ${renderTimCard()}
   ${renderLokasiCard()}
   ${renderTemplateCard()}
-  <div class="card"><h2>Peringatan interval</h2>
-    <label class="chk"><input type="checkbox" data-bind="set:bunyi" ${s.bunyi ? "checked" : ""}>Bunyi beep (30 detik sebelum dan saat target)</label>
-    <label class="chk"><input type="checkbox" data-bind="set:getar" ${s.getar ? "checked" : ""}>Getar (Android)</label>
-    <label class="chk"><input type="checkbox" data-bind="set:wake" ${s.wake ? "checked" : ""}>Layar tetap menyala selama timer berjalan</label>
-    <button class="sm" data-act="test-alarm" style="margin-top:6px">Tes bunyi & getar</button></div>
-  <div class="card"><h2>Tombol hitung kendaraan</h2>
-    <label>Kekuatan getar tiap ketukan</label><select data-bind="set:getarTally">${[["0", "Mati"], ["30", "Lemah"], ["60", "Sedang"], ["100", "Kuat"]].map(([v, t]) => `<option value="${v}" ${String(s.getarTally) === v ? "selected" : ""}>${t}</option>`).join("")}</select>
-    <label class="chk" style="margin-top:8px"><input type="checkbox" data-bind="set:bunyiTally" ${s.bunyiTally ? "checked" : ""}>Bunyi klik tiap ketukan</label>
-    <button class="sm" data-act="test-tally" style="margin-top:6px">Coba getar ketukan</button></div>
+  <div class="card"><h2>Peringatan</h2>
+    <label class="chk"><input type="checkbox" data-bind="set:bunyi" ${s.bunyi ? "checked" : ""}>Bunyi</label>
+    <label class="chk"><input type="checkbox" data-bind="set:getar" ${s.getar ? "checked" : ""}>Getar</label>
+    <label class="chk"><input type="checkbox" data-bind="set:wake" ${s.wake ? "checked" : ""}>Layar tetap menyala</label>
+    <button class="sm" data-act="test-alarm" style="margin-top:6px">Tes</button></div>
+  <div class="card"><h2>Tombol hitung</h2>
+    <label>Getar</label><select data-bind="set:getarTally">${[["0", "Mati"], ["30", "Lemah"], ["60", "Sedang"], ["100", "Kuat"]].map(([v, t]) => `<option value="${v}" ${String(s.getarTally) === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+    <label class="chk" style="margin-top:8px"><input type="checkbox" data-bind="set:bunyiTally" ${s.bunyiTally ? "checked" : ""}>Bunyi klik</label>
+    <button class="sm" data-act="test-tally" style="margin-top:6px">Tes</button></div>
   <details class="card"><summary><b>Lanjutan</b></summary>
-    <label style="margin-top:8px">Alamat server (kosongkan untuk memakai bawaan aplikasi)</label><input data-bind="set:endpoint" value="${esc(s.endpoint)}" placeholder="${esc(CONFIG.SERVER_URL || "https://script.google.com/macros/s/…/exec")}">
+    <label style="margin-top:8px">Alamat server</label><input data-bind="set:endpoint" value="${esc(s.endpoint)}" placeholder="${esc(CONFIG.SERVER_URL || "https://script.google.com/macros/s/…/exec")}">
     <label style="margin-top:8px">ID perangkat</label><input data-bind="set:device" value="${esc(s.device)}">
   </details>
   <div class="card muted" id="storeInfo">Versi ${APP_VERSION}. Data tersimpan di HP ini (IndexedDB)${Store.status.migrated ? "; data v0.1 sudah dipindahkan" : ""}${Store.status.persisted === false ? ". Browser belum mengizinkan penyimpanan permanen; ekspor JSON secara berkala." : "."}</div>`;
@@ -510,23 +508,23 @@ function renderSetelan() {
 let obMode = "join", obPrefill = "";
 function renderOnboard() {
   const srv = Sync.endpoint();
-  const tabs = `<div class="chips"><button data-act="ob-mode" data-m="join" class="${obMode === "join" ? "on" : ""}">Gabung proyek</button><button data-act="ob-mode" data-m="create" class="${obMode === "create" ? "on" : ""}">Buat proyek baru (host)</button></div>`;
-  let h = `<div class="card"><h2>Selamat datang</h2><p class="muted">Gabung ke proyek dengan ID dan PIN dari host, atau buat proyek baru sebagai host.</p>${tabs}`;
-  if (!srv) h += `<div class="banner">Alamat server belum diatur di aplikasi ini. Isi di bawah (dari pengelola server).</div><label>Alamat server</label><input id="obServer" placeholder="https://script.google.com/macros/s/…/exec">`;
+  const tabs = `<div class="chips"><button data-act="ob-mode" data-m="join" class="${obMode === "join" ? "on" : ""}">Gabung proyek</button><button data-act="ob-mode" data-m="create" class="${obMode === "create" ? "on" : ""}">Buat proyek</button></div>`;
+  let h = `<div class="card"><h2>Masuk</h2>${tabs}`;
+  if (!srv) h += `<label>Alamat server</label><input id="obServer" placeholder="https://script.google.com/macros/s/…/exec">`;
   if (obMode === "join") {
-    h += `<label style="margin-top:8px">ID proyek</label><input id="obId" autocapitalize="characters" value="${esc(obPrefill)}" placeholder="mis. MP-ITB">
-      <label style="margin-top:8px">PIN</label><input id="obPin" type="password" placeholder="PIN tim atau PIN host">
+    h += `<label style="margin-top:8px">ID proyek</label><input id="obId" autocapitalize="characters" value="${esc(obPrefill)}" placeholder="ID proyek">
+      <label style="margin-top:8px">PIN</label><input id="obPin" type="password" placeholder="PIN">
       <button class="pri big" style="margin-top:12px" data-act="ob-join">Masuk</button>`;
   } else {
-    h += `<label style="margin-top:8px">Nama proyek</label><input id="obNama" placeholder="mis. Sampling Mikroplastik Limpasan">
-      <label style="margin-top:8px">ID proyek (dibagikan ke tim)</label><input id="obId" autocapitalize="characters" placeholder="3–24 huruf besar/angka/tanda hubung, mis. MP-ITB">
-      <div class="grid" style="margin-top:8px"><div><label>PIN tim</label><input id="obPinTim" type="password"></div><div><label>PIN host (rahasia)</label><input id="obPinHost" type="password"></div></div>
+    h += `<label style="margin-top:8px">Nama proyek</label><input id="obNama" >
+      <label style="margin-top:8px">ID proyek</label><input id="obId" autocapitalize="characters" placeholder="mis. MP-ITB">
+      <div class="grid" style="margin-top:8px"><div><label>PIN tim</label><input id="obPinTim" type="password"></div><div><label>PIN host</label><input id="obPinHost" type="password"></div></div>
       <label style="margin-top:8px">Link folder Google Drive</label><input id="obFolder" placeholder="https://drive.google.com/drive/folders/…">
-      <p class="muted">Bagikan folder itu sebagai <b>Editor</b>: ke "Anyone with the link", atau ke email server (muncul bila server belum bisa menulis). Spreadsheet data dan folder Foto/Video dibuat otomatis di dalamnya.</p>
+      <p class="muted">Folder dibagikan sebagai Editor.</p>
       <div id="obHelp"></div>
       <button class="pri big" style="margin-top:8px" data-act="ob-create">Buat proyek</button>`;
   }
-  h += `<p style="margin-top:14px"><a href="#" data-act="ob-local">Pakai tanpa server (mode lokal)</a></p></div>`;
+  h += `<p style="margin-top:14px"><a href="#" data-act="ob-local">Mode lokal</a></p></div>`;
   return h;
 }
 let lokEdit = null;
@@ -537,56 +535,56 @@ function showLog() {
   const fotoTxt = !on ? "Foto tersimpan di HP." : S.settings.project && !S.settings.project.izin_foto ? "Upload foto dimatikan host; foto disimpan di HP." : st.failedFoto ? `${st.failedFoto} foto perlu dicek.` : st.pendingFoto ? `${st.pendingFoto} foto menunggu dikirim.` : "Semua foto terkirim.";
   let box = $("#logModal");
   if (!box) { box = document.createElement("div"); box.id = "logModal"; document.body.appendChild(box); }
-  box.innerHTML = `<div class="sheet"><h2>Status kiriman</h2>
+  box.innerHTML = `<div class="sheet"><h2>Status</h2>
     <p><b>Data</b> · ${esc(dataTxt)}</p><p><b>Foto</b> · ${esc(fotoTxt)}</p>
     ${!Store.status.ok ? `<p style="color:var(--bad)"><b>Penyimpanan HP</b> · ${esc(Store.status.lastError)}</p>` : ""}
     <p class="muted">Terakhir berhasil: ${ago(st.lastOk)}</p>
-    ${probs.length ? `<h3>Foto bermasalah / menunggu</h3><table>${probs.map((f) => `<tr><td>${esc(f.jenis)} · ${fmtHM(f.jam)}<div class="muted" style="font-size:12px">${esc(FOTO_STATUS[f.status] || f.status)}${f.lastError ? " — " + esc(f.lastError) : ""}</div></td><td>${f.status === "NEEDS_ATTENTION" ? `<button class="sm" data-act="retry-foto" data-id="${f.id}">Coba lagi</button>` : ""}</td></tr>`).join("")}</table>` : ""}
-    <h3>Log</h3><div class="logl">${st.log.length ? st.log.map((x) => `<div class="${x.level}"><span>${fmtT(x.t)}</span> ${esc(x.msg)}</div>`).join("") : `<p class="muted">Belum ada aktivitas.</p>`}</div>
+    ${probs.length ? `<h3>Foto tertunda</h3><table>${probs.map((f) => `<tr><td>${esc(f.jenis)} · ${fmtHM(f.jam)}<div class="muted" style="font-size:12px">${esc(FOTO_STATUS[f.status] || f.status)}${f.lastError ? " — " + esc(f.lastError) : ""}</div></td><td>${f.status === "NEEDS_ATTENTION" ? `<button class="sm" data-act="retry-foto" data-id="${f.id}">Coba lagi</button>` : ""}</td></tr>`).join("")}</table>` : ""}
+    <h3>Log</h3><div class="logl">${st.log.length ? st.log.map((x) => `<div class="${x.level}"><span>${fmtT(x.t)}</span> ${esc(x.msg)}</div>`).join("") : `<p class="muted">Kosong</p>`}</div>
     <div class="btnrow" style="margin-top:10px">${on ? `<button class="pri" data-act="sync-now">Kirim sekarang</button>` : ""}<button data-act="close-log">Tutup</button></div></div>`;
   box.hidden = false;
 }
 function renderTimCard() {
   const edit = canEditLists(), all = teamNames();
-  return `<div class="card"><h2>Anggota tim</h2>
-    ${all.length ? `<div class="chips">${all.map((n) => edit ? `<button data-act="del-name" data-n="${esc(n)}" title="Hapus">${esc(n)} ✕</button>` : `<span class="pill">${esc(n)}</span>`).join("")}</div>` : `<p class="muted">Belum ada nama.</p>`}
-    ${edit ? `<div class="btnrow"><input id="newName" placeholder="Nama anggota" style="flex:3"><button class="pri" data-act="add-name">Tambah</button></div>` : `<p class="muted">Daftar anggota diatur host proyek.</p>`}</div>`;
+  return `<div class="card"><h2>Tim</h2>
+    ${all.length ? `<div class="chips">${all.map((n) => edit ? `<button data-act="del-name" data-n="${esc(n)}" title="Hapus">${esc(n)} ✕</button>` : `<span class="pill">${esc(n)}</span>`).join("")}</div>` : ``}
+    ${edit ? `<div class="btnrow"><input id="newName" placeholder="Nama" style="flex:3"><button class="pri" data-act="add-name">Tambah</button></div>` : `<p class="muted">Diatur host.</p>`}</div>`;
 }
 function renderLokasiCard() {
   const edit = canEditLists(), list = lokEdit || lokDefs();
   return `<div class="card"><h2>Lokasi</h2>
-    <table><tr><th>Kode</th><th>Titik / nama</th><th>Kontrol</th>${edit ? "<th></th>" : ""}</tr>
+    <table><tr><th>Kode</th><th>Titik</th><th>Kontrol</th>${edit ? "<th></th>" : ""}</tr>
     ${list.map((x, i) => `<tr><td class="code">${esc(x.kode)}</td><td>${edit ? `<input data-lok-i="${i}" data-lok-f="titik" value="${esc(x.titik)}">` : esc(x.titik)}</td><td>${edit ? `<input type="checkbox" data-lok-i="${i}" data-lok-f="kontrol" ${x.kontrol ? "checked" : ""}>` : x.kontrol ? "ya" : ""}</td>${edit ? `<td><button class="sm" data-act="lok-del" data-i="${i}">✕</button></td>` : ""}</tr>`).join("")}</table>
-    ${edit ? `<div class="grid3" style="margin-top:8px"><input id="newLokKode" placeholder="Kode (mis. LLT2)" autocapitalize="characters"><input id="newLokTitik" placeholder="Titik / nama"><label class="chk"><input type="checkbox" id="newLokKontrol">Kontrol</label></div>
-      <div class="btnrow" style="margin-top:6px"><button data-act="lok-add">+ Tambah lokasi</button>${lokEdit ? `<button class="pri" data-act="lok-save">Simpan${S.settings.project ? " ke proyek" : ""}</button><button data-act="lok-cancel">Batal</button>` : ""}</div>
-      <p class="muted">Kode 1–8 huruf besar/angka. Lokasi "kontrol" tidak memakai video traffic. Mengubah daftar tidak menghapus data lokasi yang sudah tercatat.</p>`
-    : `<p class="muted">Daftar lokasi diatur host proyek.</p>`}</div>`;
+    ${edit ? `<div class="grid3" style="margin-top:8px"><input id="newLokKode" placeholder="Kode" autocapitalize="characters"><input id="newLokTitik" placeholder="Titik"><label class="chk"><input type="checkbox" id="newLokKontrol">Kontrol</label></div>
+      <div class="btnrow" style="margin-top:6px"><button data-act="lok-add">Tambah</button>${lokEdit ? `<button class="pri" data-act="lok-save">Simpan${S.settings.project ? " ke proyek" : ""}</button><button data-act="lok-cancel">Batal</button>` : ""}</div>
+      `
+    : `<p class="muted">Diatur host.</p>`}</div>`;
 }
 function renderProjectCard() {
   const p = S.settings.project;
-  if (!p) return `<div class="card"><h2>Proyek</h2><p class="muted">Belum tergabung ke proyek. Data hanya di HP ini.</p><button class="pri" data-act="ob-open">Gabung / buat proyek</button></div>`;
+  if (!p) return `<div class="card"><h2>Proyek</h2><button class="pri" data-act="ob-open">Masuk proyek</button></div>`;
   let h = `<div class="card"><h2>Proyek <span class="pill ${p.role === "host" ? "warn" : ""}">${p.role === "host" ? "HOST" : "TIM"}</span></h2>
     <table><tr><td>Nama</td><td><b>${esc(p.nama)}</b></td></tr><tr><td>ID</td><td class="code">${esc(p.id)}</td></tr>
     <tr><td>Upload foto</td><td>${p.izin_foto ? "diizinkan" : "dimatikan host"}</td></tr><tr><td>Upload video</td><td>${p.izin_video ? "diizinkan (maks " + p.video_max_mb + " MB)" : "dimatikan host"}</td></tr></table>
-    <div class="btnrow" style="margin-top:8px"><button class="sm" data-act="test-server">Tes koneksi</button><button class="sm" data-act="copy-invite">Salin link undangan tim</button><button class="sm bad" data-act="leave-project">Keluar</button></div>
-    <p class="muted">Link undangan hanya berisi ID proyek. Anggota tim tetap perlu PIN tim.</p></div>`;
+    <div class="btnrow" style="margin-top:8px"><button class="sm" data-act="test-server">Tes koneksi</button><button class="sm" data-act="copy-invite">Salin undangan</button><button class="sm bad" data-act="leave-project">Keluar</button></div>
+    </div>`;
   if (p.role === "host") {
     h += `<div class="card"><h2>Panel host</h2>
-      ${p.spreadsheetUrl ? `<div class="btnrow"><a class="btnlink" href="${esc(p.spreadsheetUrl)}" target="_blank" rel="noopener">📊 Spreadsheet data</a><a class="btnlink" href="${esc(p.folderUrl)}" target="_blank" rel="noopener">📁 Folder proyek</a></div>` : ""}
-      <label class="chk" style="margin-top:8px"><input type="checkbox" id="hFoto" ${p.izin_foto ? "checked" : ""}>Izinkan upload foto lewat aplikasi</label>
-      <label class="chk"><input type="checkbox" id="hVideo" ${p.izin_video ? "checked" : ""}>Izinkan upload video lewat aplikasi</label>
+      ${p.spreadsheetUrl ? `<div class="btnrow"><a class="btnlink" href="${esc(p.spreadsheetUrl)}" target="_blank" rel="noopener">Spreadsheet</a><a class="btnlink" href="${esc(p.folderUrl)}" target="_blank" rel="noopener">Folder</a></div>` : ""}
+      <label class="chk" style="margin-top:8px"><input type="checkbox" id="hFoto" ${p.izin_foto ? "checked" : ""}>Upload foto</label>
+      <label class="chk"><input type="checkbox" id="hVideo" ${p.izin_video ? "checked" : ""}>Upload video</label>
       <label style="margin-top:6px">Batas ukuran video</label><select id="hMax">${[500, 1024, 2048, 4096].map((v) => `<option value="${v}" ${+p.video_max_mb === v ? "selected" : ""}>${v >= 1024 ? v / 1024 + " GB" : v + " MB"}</option>`).join("")}</select>
-      <label style="margin-top:6px">Link folder upload video dari dosen (opsional)</label><input id="hLink" value="${esc(p.link_video_luar)}" placeholder="https://drive.google.com/…">
-      <label style="margin-top:6px">Ganti PIN tim (kosongkan bila tidak diganti)</label><input id="hPin" type="password">
-      <button class="pri" style="margin-top:10px;width:100%" data-act="host-save">Simpan pengaturan proyek</button></div>`;
+      <label style="margin-top:6px">Link folder video dosen</label><input id="hLink" value="${esc(p.link_video_luar)}" placeholder="https://drive.google.com/…">
+      <label style="margin-top:6px">PIN tim baru</label><input id="hPin" type="password">
+      <button class="pri" style="margin-top:10px;width:100%" data-act="host-save">Simpan</button></div>`;
   }
   return h;
 }
 function videoUploadBox(ev, lok) {
   const key = lokKey(ev, lok), job = (S.videoUploads || {})[key], p = S.settings.project || {};
   const st = !job ? "" : job.status === "COMPLETE" ? `✔ Terunggah. <a href="${esc(job.link)}" target="_blank" rel="noopener">Buka</a>` : job.status === "PAUSED" ? `Terjeda di ${((job.offset || 0) / 1048576).toFixed(0)} / ${(job.size / 1048576).toFixed(0)} MB. Pilih file yang sama untuk melanjutkan.` : job.status === "UPLOADING" && !Video.busy() ? "Terhenti. Pilih file yang sama untuk melanjutkan." : esc(job.err || "");
-  return `<details class="vidbox" ${Video.busy() || (job && job.status !== "COMPLETE") ? "open" : ""}><summary>Upload video lewat aplikasi (opsional)</summary>
-    <p class="muted">Pakai WiFi. Maks ${p.video_max_mb} MB. Jangan tutup aplikasi selama upload; kalau terputus, pilih file yang sama untuk melanjutkan.</p>
+  return `<details class="vidbox" ${Video.busy() || (job && job.status !== "COMPLETE") ? "open" : ""}><summary>Upload video</summary>
+    <p class="muted">Maks ${p.video_max_mb} MB · gunakan WiFi</p>
     <p id="vidSt-${key}">${st}</p><progress id="vidProg-${key}" max="100" value="${job && job.size ? Math.round(100 * (job.offset || (job.status === "COMPLETE" ? job.size : 0)) / job.size) : 0}" style="width:100%"></progress>
     <div class="btnrow"><button class="sm" data-act="vid-pick" data-key="${key}" ${Video.busy() ? "disabled" : ""}>Pilih video</button>${Video.busy() ? `<button class="sm bad" data-act="vid-cancel">Jeda</button>` : ""}</div></details>`;
 }
@@ -605,12 +603,12 @@ function renderPantau() {
   if (!dash.data && !dash.loading && !dash.err) setTimeout(loadDash, 0);
   if (dash.auto) dash.timer = setTimeout(() => { if (tab === "pantau" && !document.activeElement.matches("input,textarea,select")) loadDash(); }, 60000);
   const d = dash.data;
-  let h = `<div class="card"><h2>Pantau proyek</h2>
-    <p class="muted">Data gabungan semua HP yang sudah terkirim ke server.${d ? " Diperbarui " + esc(d.generated) + "." : ""}</p>
-    <div class="btnrow"><button class="pri" data-act="dash-refresh" ${dash.loading ? "disabled" : ""}>${dash.loading ? "Memuat…" : "⟳ Muat ulang"}</button>
-    <label class="chk" style="flex:2"><input type="checkbox" id="dashAuto" ${dash.auto ? "checked" : ""}>Otomatis tiap 1 menit</label></div>
+  let h = `<div class="card"><h2>Pantau</h2>
+    ${d ? `<p class="muted code">${esc(d.generated)}</p>` : ""}
+    <div class="btnrow"><button class="pri" data-act="dash-refresh" ${dash.loading ? "disabled" : ""}>${dash.loading ? "Memuat…" : "Muat ulang"}</button>
+    <label class="chk" style="flex:2"><input type="checkbox" id="dashAuto" ${dash.auto ? "checked" : ""}>Otomatis 1 menit</label></div>
     ${dash.err ? `<p style="color:var(--bad)">${esc(dash.err)}</p>` : ""}</div>`;
-  if (d && !d.events.length) h += `<div class="card empty">Belum ada data dari tim.</div>`;
+  if (d && !d.events.length) h += `<div class="card empty">Belum ada data</div>`;
   (d ? d.events : []).forEach((e) => {
     h += `<div class="card"><h2>${esc(e.code)} <span class="pill">${esc(e.jenis || "–")}</span> <span class="pill ${e.status === "Lengkap" ? "ok" : e.status === "Batal" ? "bad" : ""}">${esc(e.status || "–")}</span></h2>
       <p class="muted">${esc(e.tanggal || "")}${e.hujanMulai ? " · hujan " + esc(String(e.hujanMulai).slice(0, 5)) + (e.hujanBerhenti ? "–" + esc(String(e.hujanBerhenti).slice(0, 5)) : "") : ""}${e.curah !== undefined && e.curah !== "" ? " · curah " + esc(e.curah) + " mm" : ""}${e.insiden ? ` · <span style="color:var(--warn)">${e.insiden} insiden</span>` : ""}</p>
@@ -742,7 +740,7 @@ document.addEventListener("click", async (ev) => {
     }
     case "runoff-start": {
       const L = ensureLok(e.code, lok); L.runoffMulai = nowIso(); if (!isKontrol(lok) && !L.vidMulai) L.vidMulai = L.runoffMulai; touch(L);
-      save(); buzz([60, 60, 60]); beep(2, 660); render(); toast("Timer dimulai. Mulai rekam video traffic!"); break;
+      save(); buzz([60, 60, 60]); beep(2, 660); render(); toast("Timer berjalan"); break;
     }
     case "take": {
       const L = ensureLok(e.code, lok), iv = L.intervals[el.dataset.iv];
@@ -756,7 +754,7 @@ document.addEventListener("click", async (ev) => {
       render(); break;
     }
     case "add-iv": { const L = ensureLok(e.code, lok), all = ivList(e.code, lok), c = "T" + (minOf(all[all.length - 1]) + (+tpl().ftTambah || 30)); L.extra.push(c); L.intervals[c] = { code: c }; touch(L); save(); render(); break; }
-    case "ah-open": { const ah = ensureAH(e.code); ah.lok = lok; ah.buka = nowIso(); touch(ah); save(); buzz(40); render(); toast("Collector dibuka. Tutup setelah 20 menit."); break; }
+    case "ah-open": { const ah = ensureAH(e.code); ah.lok = lok; ah.buka = nowIso(); touch(ah); save(); buzz(40); render(); toast("Penampung dibuka"); break; }
     case "add-ins": S.insiden.push({ id: uid(), ev: e.code, lok, jam: nowIso(), kode: $("#insKode").value, jenis: $("#insJenis").value, tindakan: $("#insTindakan").value, by: S.settings.device }); save(); render(); toast("Insiden dicatat"); break;
     case "del-ins": if (confirm("Hapus insiden ini?")) { S.insiden = S.insiden.filter((i) => i.id !== el.dataset.id); save(); render(); } break;
     case "foto": pendingFoto = { ev: e.code, lok, jenis: $("#fotoJenis").value }; getGPS().catch(() => {}); $(el.dataset.src === "cam" ? "#fotoCam" : "#fotoInput").click(); break;
