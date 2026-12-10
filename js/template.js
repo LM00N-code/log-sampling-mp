@@ -66,7 +66,7 @@ function tplGet(path) { let o = tplEdit || tpl(); for (const p of path.split("."
 function chipList(path, arr, ph) {
   const a = arr || [];
   return `<div class="chipedit">${a.length ? `<div class="chips">${a.map((x, i) => `<button data-act="tpl-chip-del" data-path="${path}" data-i="${i}" title="Hapus">${esc(x)} ✕</button>`).join("")}</div>` : ``}
-    <div class="btnrow"><input placeholder="${esc(ph || "Tambah (pisahkan koma)")}" style="flex:3"><button data-act="tpl-chip-add" data-path="${path}">Tambah</button></div></div>`;
+    <div class="btnrow"><input placeholder="${esc(ph || "Tambah (pisahkan koma)")}" aria-label="Tambah pilihan" style="flex:3"><button data-act="tpl-chip-add" data-path="${path}">Tambah</button></div></div>`;
 }
 function renderTemplateCard() {
   if (!canEditLists()) return `<div class="card"><h2>Template</h2><p class="muted">Diatur host.</p></div>`;
@@ -84,18 +84,18 @@ function renderTemplateCard() {
     <div class="grid">${Object.keys(KARTU_NAMA).map((k) => `<label class="chk"><input type="checkbox" data-tpl="kartu.${k}" ${t.kartu[k] ? "checked" : ""}>${KARTU_NAMA[k]}</label>`).join("")}</div>
     <label style="margin-top:6px">Lokasi penampung hujan</label><select data-tpl="airHujanLokasi">${opts(lokList(), t.airHujanLokasi, false)}</select>
     <h3>Interval</h3>
-    ${t.interval.map((iv, i) => `<div class="iv"><div class="btnrow"><input data-tpl="interval.${i}.kode" value="${esc(iv.kode)}" style="flex:2"><button class="sm bad" data-act="tpl-del" data-list="interval" data-i="${i}">Hapus</button></div>${fieldChips(iv, i)}</div>`).join("")}
-    <div class="btnrow"><input id="tplNewIv" placeholder="mis. T25" style="flex:2"><button data-act="tpl-add-iv">Tambah</button></div>
+    ${t.interval.map((iv, i) => `<div class="iv"><div class="btnrow"><input data-tpl="interval.${i}.kode" value="${esc(iv.kode)}" aria-label="Kode interval" style="flex:2"><button class="sm bad" data-act="tpl-del" data-list="interval" data-i="${i}">Hapus</button></div>${fieldChips(iv, i)}</div>`).join("")}
+    <div class="btnrow"><input id="tplNewIv" placeholder="mis. T25" aria-label="Kode interval baru" style="flex:2"><button data-act="tpl-add-iv">Tambah</button></div>
     <label style="margin-top:8px">Interval full-time</label>${chipList("intervalFT", t.intervalFT, "mis. T30, T40")}
     <label>Tambahan full-time (menit)</label><input inputmode="numeric" data-tpl="ftTambah" value="${esc(t.ftTambah)}">
     <h3>Isian per interval</h3>
     ${t.fieldInterval.map((f, i) => fieldRow(f, i, "fieldInterval")).join("")}
-    <div class="btnrow"><input id="tplNewF" placeholder="Isian baru" style="flex:2"><button data-act="tpl-add-f" data-list="fieldInterval">Tambah</button></div>
+    <div class="btnrow"><input id="tplNewF" placeholder="Isian baru" aria-label="Nama isian baru" style="flex:2"><button data-act="tpl-add-f" data-list="fieldInterval">Tambah</button></div>
     <label class="chk" style="margin-top:6px"><input type="checkbox" data-tpl="debit" ${t.debit ? "checked" : ""}>Debit Q = V/t</label>
     <label style="margin-top:6px">Botol</label>${chipList("botol", t.botol, "mis. COD")}
     <h3>Kondisi lokasi</h3>
     ${t.kondisi.map((f, i) => fieldRow(f, i, "kondisi")).join("")}
-    <div class="btnrow"><input id="tplNewK" placeholder="Kondisi baru" style="flex:2"><button data-act="tpl-add-f" data-list="kondisi">Tambah</button></div>
+    <div class="btnrow"><input id="tplNewK" placeholder="Kondisi baru" aria-label="Nama kondisi baru" style="flex:2"><button data-act="tpl-add-f" data-list="kondisi">Tambah</button></div>
     <h3>Pilihan</h3>
     <label>Insiden</label>${chipList("insiden", t.insiden)}
     <label style="margin-top:8px">Foto</label>${chipList("foto", t.foto)}

@@ -1,6 +1,6 @@
 "use strict";
 /* ================= Konstanta ================= */
-const APP_VERSION = "0.6.0";
+const APP_VERSION = "0.6.1";
 const DEFAULT_LOKS = [{ kode: "LLT", titik: "JND03 (Jl. Juanda)", kontrol: false }, { kode: "LLR", titik: "Jl D", kontrol: false }, { kode: "K", titik: "Jl 7", kontrol: true }];
 const BASE_IV = ["T05", "T10", "T15", "T20"];
 const FT_IV = ["T30", "T40", "T55", "T70"];
@@ -56,10 +56,15 @@ const round = (n, d) => (n == null || isNaN(n) ? null : Math.round(n * 10 ** d) 
 const fmtN = (n, d = 2) => (n == null || isNaN(n) ? "" : String(round(n, d)).replace(".", ","));
 const minOf = (code) => parseInt(code.slice(1), 10);
 const ago = (iso) => { if (!iso) return "belum"; const s = (Date.now() - new Date(iso)) / 1000; return s < 60 ? "baru saja" : s < 3600 ? Math.round(s / 60) + " mnt lalu" : fmtHM(iso); };
-function toast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2800); }
+let toastTimer = null;
+function toast(msg) {
+  let t = document.getElementById("toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; t.setAttribute("role", "status"); t.hidden = true; document.body.appendChild(t); }
+  t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; t.textContent = ""; }, 3200);
+}
 function opts(list, val, blank = true) { return (blank ? `<option value=""></option>` : "") + list.map((o) => `<option ${o === val ? "selected" : ""}>${esc(o)}</option>`).join(""); }
 function timeChip(iso, target, edited = false) {
-  return iso ? `<span class="time ${edited ? "edited" : ""}" data-act="edit-time" data-target="${target}">${fmtT(iso)}</span>` : `<span class="time empty">belum</span>`;
+  return iso ? `<button type="button" class="time ${edited ? "edited" : ""}" data-act="edit-time" data-target="${target}" aria-label="Ubah jam ${fmtT(iso)}${edited ? " (diedit)" : ""}">${fmtT(iso)}</button>` : `<span class="time empty">belum</span>`;
 }
 
 /* ================= Model ================= */
@@ -334,7 +339,7 @@ function renderLapangan() {
   }
   h += "<!--SPLIT-->";
   h += `<div class="ivsec-head"><h2>Sampel per interval <span class="pill mono">${list.length} interval</span></h2>
-    <div class="ivjump">${list.map((c) => `<a href="#" data-act="iv-jump" data-iv="${c}" class="${L.intervals[c].aktual ? "done" : c === nextIv ? "next" : ""}">${c}</a>`).join("")}</div></div>`;
+    <div class="ivjump" role="group" aria-label="Lompat ke interval">${list.map((c) => { const d = L.intervals[c].aktual, n = c === nextIv; return `<button type="button" data-act="iv-jump" data-iv="${c}" class="${d ? "done" : n ? "next" : ""}" aria-label="${c}${d ? ", sudah diambil" : n ? ", berikutnya" : ""}">${d ? ic("check_circle", "xs") : ""}${c}</button>`; }).join("")}</div></div>`;
   list.forEach((c) => {
     const iv = L.intervals[c], tgt = targetIso(L, c), fs = fieldsFor(c), deb = hasDebit(c);
     const isNext = c === nextIv, open = iv.aktual || isNext || ivOpen.has(L.id + c);
@@ -392,7 +397,7 @@ function renderLapangan() {
   if (K.foto) {
     const fts = S.foto.filter((f) => f.ev === e.code && f.lok === lok);
     h += `<div class="card"><h2>Foto</h2>
-      <div class="btnrow"><select id="fotoJenis" style="flex:2">${opts(T.foto, "", false)}</select></div>
+      <div class="btnrow"><select id="fotoJenis" aria-label="Jenis foto" style="flex:2">${opts(T.foto, "", false)}</select></div>
       <div class="btnrow" style="margin-top:8px"><button class="pri" data-act="foto" data-src="cam">${ic("photo_camera", "sm")}Kamera</button><button data-act="foto" data-src="gal">${ic("image", "sm")}Galeri</button></div>
       <div class="thumbs">${fts.map((f) => `<figure><img data-foto="${f.id}" alt="${esc(f.jenis)}"><figcaption>${esc(f.jenis)} · ${fmtHM(f.jam)} · <span class="pill ${f.status === "COMPLETE" ? "ok" : f.status === "NEEDS_ATTENTION" ? "bad" : "warn"}">${f.remote ? "dari HP lain" : FOTO_STATUS[f.status] || "menunggu"}</span> ${f.status === "NEEDS_ATTENTION" ? `<a href="#" data-act="retry-foto" data-id="${f.id}">coba lagi</a>` : ""} <a href="#" data-act="del-foto" data-id="${f.id}">hapus</a></figcaption></figure>`).join("")}</div>
       
@@ -475,7 +480,7 @@ function renderData() {
       <tr><td>Data menunggu</td><td class="n"><b>${st.pendingData}</b></td></tr>
       <tr><td>Foto menunggu</td><td class="n"><b>${st.pendingFoto}</b>${st.failedFoto ? ` (${st.failedFoto} perlu dicek)` : ""}</td></tr>
       <tr><td>Terakhir berhasil</td><td class="n">${ago(st.lastOk)}</td></tr>
-      ${st.lastError ? `<tr><td>Error terakhir</td><td class="n" style="color:var(--bad)">${esc(st.lastError)}</td></tr>` : ""}
+      ${st.lastError ? `<tr><td>Error terakhir</td><td class="n" style="color:var(--err)">${esc(st.lastError)}</td></tr>` : ""}
     </table><button class="pri" style="margin-top:8px;width:100%" data-act="sync-now" ${st.running ? "disabled" : ""}>${st.running ? "Mengirim…" : "Kirim"}</button>`
     : `<p class="muted">Mode lokal.</p>`}
   </div>
@@ -546,28 +551,30 @@ function showLog() {
   const dataTxt = !on ? "Tidak tersambung ke server (mode lokal atau belum masuk proyek)." : !navigator.onLine ? `Offline. ${st.pendingData} data menunggu sinyal.` : st.lastError ? "Gangguan: " + st.lastError : st.pendingData ? `${st.pendingData} data menunggu dikirim.` : "Semua data terkirim.";
   const fotoTxt = !on ? "Foto tersimpan di HP." : S.settings.project && !S.settings.project.izin_foto ? "Upload foto dimatikan host; foto disimpan di HP." : st.failedFoto ? `${st.failedFoto} foto perlu dicek.` : st.pendingFoto ? `${st.pendingFoto} foto menunggu dikirim.` : "Semua foto terkirim.";
   let box = $("#logModal");
-  if (!box) { box = document.createElement("div"); box.id = "logModal"; document.body.appendChild(box); }
-  box.innerHTML = `<div class="sheet"><h2>Status</h2>
+  if (!box) { box = document.createElement("dialog"); box.id = "logModal"; box.setAttribute("aria-labelledby", "logTitle"); document.body.appendChild(box); box.addEventListener("close", () => { if (logReturn) logReturn.focus(); }); }
+  const wasOpen = box.open;
+  box.innerHTML = `<div class="sheet"><h2 id="logTitle">Status</h2>
     <p><b>Data</b> · ${esc(dataTxt)}</p><p><b>Foto</b> · ${esc(fotoTxt)}</p>
-    ${!Store.status.ok ? `<p style="color:var(--bad)"><b>Penyimpanan HP</b> · ${esc(Store.status.lastError)}</p>` : ""}
+    ${!Store.status.ok ? `<p style="color:var(--err)"><b>Penyimpanan HP</b> · ${esc(Store.status.lastError)}</p>` : ""}
     <p class="muted">Terakhir berhasil: ${ago(st.lastOk)}</p>
     ${probs.length ? `<h3>Foto tertunda</h3><table>${probs.map((f) => `<tr><td>${esc(f.jenis)} · ${fmtHM(f.jam)}<div class="muted" style="font-size:12px">${esc(FOTO_STATUS[f.status] || f.status)}${f.lastError ? " — " + esc(f.lastError) : ""}</div></td><td>${f.status === "NEEDS_ATTENTION" ? `<button class="sm" data-act="retry-foto" data-id="${f.id}">Coba lagi</button>` : ""}</td></tr>`).join("")}</table>` : ""}
     <h3>Log</h3><div class="logl">${st.log.length ? st.log.map((x) => `<div class="${x.level}"><span>${fmtT(x.t)}</span> ${esc(x.msg)}</div>`).join("") : `<p class="muted">Kosong</p>`}</div>
     <div class="btnrow" style="margin-top:10px">${on ? `<button class="pri" data-act="sync-now">Kirim sekarang</button>` : ""}<button data-act="close-log">Tutup</button></div></div>`;
-  box.hidden = false;
+  if (!wasOpen) { logReturn = document.activeElement; box.showModal(); }
 }
+let logReturn = null;
 function renderTimCard() {
   const edit = canEditLists(), all = teamNames();
   return `<div class="card"><h2>Tim</h2>
     ${all.length ? `<div class="chips">${all.map((n) => edit ? `<button data-act="del-name" data-n="${esc(n)}" title="Hapus">${esc(n)} ✕</button>` : `<span class="pill">${esc(n)}</span>`).join("")}</div>` : ``}
-    ${edit ? `<div class="btnrow"><input id="newName" placeholder="Nama" style="flex:3"><button class="pri" data-act="add-name">Tambah</button></div>` : `<p class="muted">Diatur host.</p>`}</div>`;
+    ${edit ? `<div class="btnrow"><input id="newName" placeholder="Nama" aria-label="Nama anggota" style="flex:3"><button class="pri" data-act="add-name">Tambah</button></div>` : `<p class="muted">Diatur host.</p>`}</div>`;
 }
 function renderLokasiCard() {
   const edit = canEditLists(), list = lokEdit || lokDefs();
   return `<div class="card"><h2>Lokasi</h2>
     <table><tr><th>Kode</th><th>Titik</th><th>Kontrol</th>${edit ? "<th></th>" : ""}</tr>
-    ${list.map((x, i) => `<tr><td class="code">${esc(x.kode)}</td><td>${edit ? `<input data-lok-i="${i}" data-lok-f="titik" value="${esc(x.titik)}">` : esc(x.titik)}</td><td>${edit ? `<input type="checkbox" data-lok-i="${i}" data-lok-f="kontrol" ${x.kontrol ? "checked" : ""}>` : x.kontrol ? "ya" : ""}</td>${edit ? `<td><button class="sm" data-act="lok-del" data-i="${i}">✕</button></td>` : ""}</tr>`).join("")}</table>
-    ${edit ? `<div class="grid3" style="margin-top:8px"><input id="newLokKode" placeholder="Kode" autocapitalize="characters"><input id="newLokTitik" placeholder="Titik"><label class="chk"><input type="checkbox" id="newLokKontrol">Kontrol</label></div>
+    ${list.map((x, i) => `<tr><td class="code">${esc(x.kode)}</td><td>${edit ? `<input data-lok-i="${i}" data-lok-f="titik" value="${esc(x.titik)}" aria-label="Titik ${esc(x.kode)}">` : esc(x.titik)}</td><td>${edit ? `<input type="checkbox" data-lok-i="${i}" data-lok-f="kontrol" ${x.kontrol ? "checked" : ""} aria-label="${esc(x.kode)} lokasi kontrol">` : x.kontrol ? "ya" : ""}</td>${edit ? `<td><button class="sm" data-act="lok-del" data-i="${i}">✕</button></td>` : ""}</tr>`).join("")}</table>
+    ${edit ? `<div class="grid3" style="margin-top:8px"><input id="newLokKode" placeholder="Kode" aria-label="Kode lokasi" autocapitalize="characters"><input id="newLokTitik" placeholder="Titik" aria-label="Nama titik"><label class="chk"><input type="checkbox" id="newLokKontrol">Kontrol</label></div>
       <div class="btnrow" style="margin-top:6px"><button data-act="lok-add">Tambah</button>${lokEdit ? `<button class="pri" data-act="lok-save">Simpan${S.settings.project ? " ke proyek" : ""}</button><button data-act="lok-cancel">Batal</button>` : ""}</div>
       `
     : `<p class="muted">Diatur host.</p>`}</div>`;
@@ -619,7 +626,7 @@ function renderPantau() {
     ${d ? `<p class="muted code">${esc(d.generated)}</p>` : ""}
     <div class="btnrow"><button class="pri" data-act="dash-refresh" ${dash.loading ? "disabled" : ""}>${dash.loading ? "Memuat…" : "Muat ulang"}</button>
     <label class="chk" style="flex:2"><input type="checkbox" id="dashAuto" ${dash.auto ? "checked" : ""}>Otomatis 1 menit</label></div>
-    ${dash.err ? `<p style="color:var(--bad)">${esc(dash.err)}</p>` : ""}</div>`;
+    ${dash.err ? `<p style="color:var(--err)">${esc(dash.err)}</p>` : ""}</div>`;
   if (d && !d.events.length) h += `<div class="card empty">Belum ada data</div>`;
   (d ? d.events : []).forEach((e) => {
     h += `<div class="card"><h2>${esc(e.code)} <span class="pill">${esc(e.jenis || "–")}</span> <span class="pill ${e.status === "Lengkap" ? "ok" : e.status === "Batal" ? "bad" : ""}">${esc(e.status || "–")}</span></h2>
@@ -635,7 +642,27 @@ function renderPantau() {
 function cardKey(h2) { return tab + ":" + ((h2.childNodes[0] && h2.childNodes[0].textContent) || h2.textContent).replace(/E\d+|·/g, "").trim(); }
 function applyCollapse() {
   const c = S.settings.collapsed || {};
-  document.querySelectorAll("#app .card > h2:first-child").forEach((h2) => { h2.parentElement.classList.add("foldable"); h2.parentElement.classList.toggle("collapsed", !!c[cardKey(h2)]); });
+  document.querySelectorAll("#app .card > h2:first-child").forEach((h2) => {
+    const card = h2.parentElement, shut = !!c[cardKey(h2)];
+    card.classList.add("foldable"); card.classList.toggle("collapsed", shut);
+    h2.tabIndex = 0; h2.setAttribute("role", "button"); h2.setAttribute("aria-expanded", String(!shut));
+  });
+}
+document.addEventListener("keydown", (ev) => {
+  const h = ev.target.closest && ev.target.closest("#app .card.foldable > h2");
+  if (h && ev.target === h && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); h.click(); }
+});
+let labelSeq = 0;
+function linkLabels() {
+  // Hubungkan <label> dengan kontrol di sebelahnya agar setiap isian punya nama yang terbaca pembaca layar.
+  document.querySelectorAll("#app label:not([for]):not(.chk)").forEach((lb) => {
+    if (lb.querySelector("input,select,textarea")) return;
+    let n = lb.nextElementSibling; if (!n) return;
+    const ctl = n.matches("input,select,textarea") ? n : n.querySelector("input,select,textarea");
+    if (!ctl) return;
+    if (!ctl.id) ctl.id = "f" + ++labelSeq;
+    lb.htmlFor = ctl.id;
+  });
 }
 function needsOnboard() { return !S.settings.project && !S.settings.localMode; }
 function render() {
@@ -644,7 +671,7 @@ function render() {
   if (needsOnboard()) { $("#app").innerHTML = renderOnboard(); $("#timerbar").style.display = "none"; return; }
   $("#app").innerHTML = map[tab]();
   if (tab === "lapangan") loadThumbs();
-  applyCollapse();
+  applyCollapse(); linkLabels();
   tick();
 }
 async function loadThumbs() {
@@ -711,8 +738,9 @@ function download(name, data, type = "text/csv;charset=utf-8") { const a = docum
 function exportObj() { return { app: "log-sampling-mp", version: 2, device: S.settings.device, exportedAt: nowIso(), events: S.events, lokasi: S.lokasi, fb: S.fb, ah: S.ah, insiden: S.insiden, foto: S.foto.map((f) => Object.assign({}, f)), traffic: S.traffic }; }
 document.addEventListener("click", async (ev) => {
   unlockAudio();
-  if (ev.target.id === "logModal") { ev.target.hidden = true; return; }
+  if (ev.target.id === "logModal") { ev.target.close(); return; }
   const fh = ev.target.closest("#app .card.foldable > h2");
+  if (fh) fh.setAttribute("aria-expanded", String(fh.parentElement.classList.contains("collapsed")));
   if (fh && !ev.target.closest("button,a,input,select")) {
     const k = cardKey(fh); S.settings.collapsed = S.settings.collapsed || {};
     if (fh.parentElement.classList.toggle("collapsed")) S.settings.collapsed[k] = true; else delete S.settings.collapsed[k];
@@ -723,7 +751,7 @@ document.addEventListener("click", async (ev) => {
   const el = ev.target.closest("[data-act]"); if (!el || el.tagName === "INPUT") return;
   const act = el.dataset.act, e = curEv(), lok = curLok();
   if (act.startsWith("tpl-")) { await tplAction(act, el); return; }
-  if (act === "theme") { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = t; localStorage.setItem("tema", t); renderHeader(); return; }
+  if (act === "theme") { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; const r = document.documentElement; r.classList.add("no-trans"); r.dataset.theme = t; void r.offsetHeight; requestAnimationFrame(() => r.classList.remove("no-trans")); localStorage.setItem("tema", t); renderHeader(); return; }
   if (el.tagName === "A") ev.preventDefault();
   switch (act) {
     case "new-event": {
@@ -830,9 +858,9 @@ document.addEventListener("click", async (ev) => {
       break;
     }
     case "dash-refresh": loadDash(); break;
-    case "iv-open": case "iv-jump": { const L = ensureLok(e.code, lok), c = el.dataset.iv; if (!L.intervals[c].aktual) ivOpen.add(L.id + c); render(); setTimeout(() => { const x = $("#iv-" + c); if (x) x.scrollIntoView({ behavior: "smooth", block: "start" }); }, 0); break; }
+    case "iv-open": case "iv-jump": { const L = ensureLok(e.code, lok), c = el.dataset.iv; if (!L.intervals[c].aktual) ivOpen.add(L.id + c); render(); setTimeout(() => { const x = $("#iv-" + c); if (x) x.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }, 0); break; }
     case "show-log": showLog(); break;
-    case "close-log": $("#logModal").hidden = true; break;
+    case "close-log": $("#logModal").close(); break;
     case "ob-mode": obMode = el.dataset.m; render(); break;
     case "add-name": { const n = $("#newName").value.trim(); if (!n) break; await addName(n); render(); break; }
     case "del-name": {
@@ -1023,7 +1051,7 @@ function fillIcons(root) { (root || document).querySelectorAll("[data-ic]").forE
   applySetupHash();
   window.addEventListener("hashchange", () => { if (applySetupHash()) render(); });
   Store.onSaved = () => renderHeader();
-  Sync.init(S, records, () => { renderHeader(); if ($("#logModal") && !$("#logModal").hidden) showLog(); if (tab === "data" && !document.activeElement.matches("input,textarea,select")) render(); });
+  Sync.init(S, records, () => { renderHeader(); if ($("#logModal") && $("#logModal").open) showLog(); if (tab === "data" && !document.activeElement.matches("input,textarea,select")) render(); });
   render();
   Store.save(S);
   if (Store.status.migrated) toast("Data v0.1 dipindahkan ke penyimpanan baru");
