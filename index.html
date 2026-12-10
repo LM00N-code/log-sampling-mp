@@ -3,40 +3,47 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#0F1115">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Log Sampling">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="preload" href="fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/instrument-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/styles.css">
 <title>Log Sampling Mikroplastik</title>
 </head>
 <body>
 <header>
   <div class="row">
-    <h1>Log Sampling</h1>
+    <div class="brand"><span class="brand-ic" data-ic="water_drop"></span><div class="brand-tx"><h1>Log Sampling</h1><div class="mode" id="modeTxt"></div></div></div>
+    <div class="ctx" id="ctx"></div>
     <select id="selEvent" aria-label="Pilih event"></select>
-    <select id="selLok" aria-label="Pilih lokasi"><option>LLT</option><option>LLR</option><option>K</option></select>
+    <select id="selLok" aria-label="Pilih lokasi"></select>
+    <button class="iconbtn" id="themeBtn" data-act="theme" aria-label="Mode terang/gelap"></button>
   </div>
-  <div class="mode" id="modeTxt"></div>
 </header>
 <div id="timerbar"></div>
 <main id="app"><div class="card empty">Memuat…</div></main>
-<nav id="nav">
-  <button data-tab="lapangan">Lapangan</button>
-  <button data-tab="event">Event</button>
-  <button data-tab="traffic">Traffic</button>
-  <button data-tab="data">Data</button>
-  <button data-tab="pantau" id="navPantau" hidden>Pantau</button>
-  <button data-tab="setelan">Setelan</button>
+<nav id="nav" aria-label="Navigasi utama">
+  <div class="nav-brand"><div class="brand-row"><span class="brand-ic" data-ic="water_drop"></span><h1>Log Sampling</h1></div><span class="code" id="navProj"></span></div>
+  <div class="nav-items">
+    <button data-tab="lapangan"><span data-ic="science"></span>Lapangan</button>
+    <button data-tab="event"><span data-ic="event_note"></span>Event</button>
+    <button data-tab="traffic"><span data-ic="directions_car"></span>Traffic</button>
+    <button data-tab="data"><span data-ic="table_chart"></span>Data</button>
+    <button data-tab="pantau" id="navPantau" hidden><span data-ic="monitoring"></span>Pantau</button>
+    <button data-tab="setelan"><span data-ic="settings"></span>Setelan</button>
+  </div>
+  <div class="nav-foot"><div class="box" id="navStatus"></div></div>
 </nav>
 <input type="file" id="fotoInput" accept="image/*" hidden>
 <input type="file" id="fotoCam" accept="image/*" capture="environment" hidden>
 <input type="file" id="videoInput" accept="video/*" hidden>
 <input type="file" id="importInput" accept="application/json,.json" hidden>
+<script>document.documentElement.dataset.theme=localStorage.getItem("tema")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")</script>
 <script src="js/config.js"></script>
+<script src="js/icons.js"></script>
 <script src="js/store.js"></script>
 <script src="js/sync.js"></script>
 <script src="js/video.js"></script>
