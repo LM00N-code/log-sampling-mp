@@ -1,6 +1,6 @@
 "use strict";
 /* ================= Konstanta ================= */
-const APP_VERSION = "0.3.4";
+const APP_VERSION = "0.3.5";
 const DEFAULT_LOKS = [{ kode: "LLT", titik: "JND03 (Jl. Juanda)", kontrol: false }, { kode: "LLR", titik: "Jl D", kontrol: false }, { kode: "K", titik: "Jl 7", kontrol: true }];
 const BASE_IV = ["T05", "T10", "T15", "T20"];
 const FT_IV = ["T30", "T40", "T55", "T70"];
@@ -237,14 +237,15 @@ function renderHeader() {
   $("#selLok").innerHTML = lokList().map((l) => `<option ${l === curLok() ? "selected" : ""}>${esc(l)}</option>`).join("");
   const st = Sync.status, on = Sync.enabled(), chips = [];
   if (S.settings.project) chips.push(`<span>${esc(S.settings.project.id)}${S.settings.project.role === "host" ? " · host" : ""}</span>`);
-  if (!Store.status.ok) chips.push(`<button class="dotchip" data-act="show-log"><i class="dot r"></i>Simpan</button>`);
-  if (!on) chips.push(`<button class="dotchip" data-act="show-log"><i class="dot x"></i>${S.settings.project ? "Belum tersambung" : "Mode lokal"}</button>`);
-  else {
-    const dc = st.lastError && navigator.onLine ? "r" : st.running || st.pendingData || !navigator.onLine ? "y" : "g";
-    const fc = st.failedFoto ? "r" : st.pendingFoto ? (S.settings.project && !S.settings.project.izin_foto ? "x" : "y") : "g";
-    chips.push(`<button class="dotchip" data-act="show-log"><i class="dot ${dc}"></i>Data</button>`);
-    chips.push(`<button class="dotchip" data-act="show-log"><i class="dot ${fc}"></i>Foto</button>`);
-  }
+  // Satu indikator: merah = ada gangguan, kuning = proses/menunggu/offline, hijau = semua terkirim, abu = mode lokal
+  const fotoOn = !(S.settings.project && !S.settings.project.izin_foto);
+  let dot, label;
+  if (!Store.status.ok) { dot = "r"; label = "Gangguan"; }
+  else if (!on) { dot = "x"; label = S.settings.project ? "Belum tersambung" : "Mode lokal"; }
+  else if ((st.lastError && navigator.onLine) || st.failedFoto) { dot = "r"; label = "Gangguan"; }
+  else if (st.running || !navigator.onLine || st.pendingData || (fotoOn && st.pendingFoto)) { dot = "y"; label = !navigator.onLine ? "Offline" : st.running ? "Mengirim" : "Menunggu"; }
+  else { dot = "g"; label = "Terkirim"; }
+  chips.push(`<button class="dotchip" data-act="show-log"><i class="dot ${dot}"></i>${label}</button>`);
   $("#modeTxt").innerHTML = `<div class="sync">${chips.join("")}<span>${esc(S.settings.device)}</span></div>`;
   const isHost = !!(S.settings.project && S.settings.project.role === "host");
   $("#navPantau").hidden = !isHost; if (tab === "pantau" && !isHost) tab = "lapangan";
