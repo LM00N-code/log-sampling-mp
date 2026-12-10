@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PoC Upload">
+<link rel="manifest" href="manifest.webmanifest">
+<title>PoC Upload — Log Sampling MP</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--tx:#1b2430;--mut:#5b6675;--bd:#d9dee5;--pri:#1f4e79;--ok:#1e7d4f;--okbg:#e3f4ea;--bad:#b42318;--badbg:#fde8e7;--info:#5b6675}
+@media (prefers-color-scheme:dark){:root{--bg:#11161d;--card:#1a212b;--tx:#e6ebf1;--mut:#9aa6b4;--bd:#2c3644;--pri:#6aa8e0;--ok:#5fd09a;--okbg:#173527;--bad:#ff8a80;--badbg:#3d1a18}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:var(--pri);color:#fff;padding:12px 14px}header h1{font-size:17px;margin:0}header p{margin:2px 0 0;font-size:12px;opacity:.85}
+main{padding:12px;max-width:760px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:12px}
+.card h2{font-size:16px;margin:0 0 8px}
+label{display:block;font-size:12px;color:var(--mut);margin:6px 0 2px}
+input,select{width:100%;font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:8px}
+button{font:inherit;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:9px 12px;margin:6px 6px 0 0;cursor:pointer}
+button.pri{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:600}
+button:disabled{opacity:.45}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.muted{color:var(--mut);font-size:13px}
+#log{font:12px/1.4 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all;max-height:340px;overflow:auto;background:var(--bg);border-radius:8px;padding:8px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{border-bottom:1px solid var(--bd);padding:5px 4px;text-align:left;vertical-align:top}
+.PASS{color:var(--ok);font-weight:700}.FAIL{color:var(--bad);font-weight:700}.INFO{color:var(--info);font-weight:700}
+progress{width:100%;height:14px}
+</style>
+</head>
+<body>
+<header><h1>PoC Upload — Log Sampling MP</h1><p>Uji data, foto, dan video ke Google Sheets/Drive. Tidak ada data sampling asli di halaman ini.</p></header>
+<main>
+<div class="card">
+  <h2>0. Konfigurasi</h2>
+  <label>URL Web App Apps Script (…/exec)</label><input id="cfgUrl" placeholder="https://script.google.com/macros/s/…/exec">
+  <div class="row"><div><label>PIN tim</label><input id="cfgPin" type="password"></div><div><label>ID perangkat</label><input id="cfgDev"></div></div>
+  <button class="pri" id="btnSave">Simpan</button><button id="btnPing">Tes koneksi (ping)</button>
+  <p class="muted" id="envTxt"></p>
+</div>
+
+<div class="card">
+  <h2>1. Data → Sheets</h2>
+  <p class="muted">PIN salah ditolak, kiriman ulang dengan ID sama tidak membuat baris dobel, dan 5 kiriman serentak tidak bentrok.</p>
+  <button class="pri" id="btnData">Jalankan uji data</button>
+</div>
+
+<div class="card">
+  <h2>2. Foto → Drive</h2>
+  <input type="file" id="photoIn" accept="image/*">
+  <button class="pri" id="btnPhoto">Kirim foto</button>
+</div>
+
+<div class="card">
+  <h2>3–5. Video → Drive</h2>
+  <label>Sumber file</label>
+  <select id="vidSrc"><option value="dummy">File uji buatan (bisa dibuat ulang persis)</option><option value="pick">Pilih video dari HP</option></select>
+  <div id="dummyBox" class="row"><div><label>Ukuran file uji (MB)</label><select id="dummyMB"><option>5</option><option selected>60</option><option>200</option></select></div><div><label>Ukuran chunk</label><select id="chunkMB"><option value="8" selected>8 MiB</option><option value="4">4 MiB</option><option value="16">16 MiB</option></select></div></div>
+  <div id="pickBox" hidden><input type="file" id="vidIn" accept="video/*"></div>
+  <label>Mode</label>
+  <select id="vidMode">
+    <option value="direct-origin">3a. Langsung ke Drive (sesi dibuat dengan Origin)</option>
+    <option value="direct-plain">3b. Langsung ke Drive (sesi tanpa Origin)</option>
+    <option value="relay">5. Relay chunk lewat Apps Script (eksperimen)</option>
+  </select>
+  <label class="muted"><input type="checkbox" id="stopEarly" style="width:auto"> 4. Putuskan setelah 2 chunk (untuk uji resume)</label>
+  <button class="pri" id="btnVid">Mulai upload</button><button id="btnResume">Lanjutkan upload tertunda</button>
+  <progress id="prog" value="0" max="100"></progress>
+  <p class="muted" id="progTxt"></p>
+</div>
+
+<div class="card">
+  <h2>Bandingkan pilihan file (khusus iPhone)</h2>
+  <p class="muted">Pilih video yang sama dua kali: sekali dari Galeri (Photos), sekali dari app Files. Kalau sidiknya berbeda, iPhone mengonversi video dan resume tidak bisa diandalkan.</p>
+  <input type="file" id="cmpIn" accept="video/*">
+  <table id="cmpTbl"><tr><th>Nama</th><th>Ukuran</th><th>Tipe</th><th>Sidik</th></tr></table>
+</div>
+
+<div class="card">
+  <h2>Hasil</h2>
+  <table id="resTbl"><tr><th>Uji</th><th>Hasil</th><th>Detail</th></tr></table>
+  <button class="pri" id="btnCopy">Salin laporan</button><button id="btnClear">Kosongkan</button>
+  <h2 style="margin-top:12px">Log</h2><div id="log"></div>
+</div>
+</main>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const LS = "poc-upload-v1";
+let cfg = JSON.parse(localStorage.getItem(LS) || "{}");
+if (!cfg.dev) cfg.dev = "POC-" + Math.random().toString(36).slice(2, 7).toUpperCase();
+const results = [];
+const isPWA = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+
+/* ---------- UI helpers ---------- */
+function log(...a) { const s = a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "); const el = $("#log"); el.textContent += `[${new Date().toLocaleTimeString()}] ${s}\n`; el.scrollTop = el.scrollHeight; }
+function result(test, status, detail) {
+  results.push({ test, status, detail, t: new Date().toISOString() });
+  const tr = document.createElement("tr"); tr.innerHTML = `<td>${test}</td><td class="${status}">${status}</td><td></td>`; tr.lastChild.textContent = detail; $("#resTbl").appendChild(tr);
+  log(`${status} — ${test}: ${detail}`);
+}
+function uid() { return (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, ""); }
+function prog(done, total, txt) { $("#prog").value = total ? (100 * done) / total : 0; $("#progTxt").textContent = txt || ""; }
+function mb(n) { return (n / 1048576).toFixed(1) + " MB"; }
+
+/* ---------- Config ---------- */
+function loadCfg() { $("#cfgUrl").value = cfg.url || ""; $("#cfgPin").value = cfg.pin || ""; $("#cfgDev").value = cfg.dev; }
+$("#btnSave").onclick = () => { cfg.url = $("#cfgUrl").value.trim(); cfg.pin = $("#cfgPin").value; cfg.dev = $("#cfgDev").value.trim() || cfg.dev; localStorage.setItem(LS, JSON.stringify(cfg)); log("Konfigurasi disimpan"); };
+async function env() {
+  let est = ""; try { const e = await navigator.storage.estimate(); est = `kuota ${mb(e.quota)}, terpakai ${mb(e.usage)}`; } catch (x) { est = "estimate() tidak didukung"; }
+  return `origin ${location.origin} · ${isPWA ? "mode PWA" : "mode browser"} · ${est}`;
+}
+env().then((t) => ($("#envTxt").textContent = t));
+$("#vidSrc").onchange = () => { const d = $("#vidSrc").value === "dummy"; $("#pickBox").hidden = d; };
+
+/* ---------- Panggilan Apps Script ---------- */
+async function gas(body, quiet) {
+  if (!cfg.url) throw new Error("URL Apps Script belum diisi");
+  const t0 = performance.now();
+  let res;
+  try {
+    res = await fetch(cfg.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(Object.assign({ pin: cfg.pin, deviceId: cfg.dev, appVersion: "poc-1" }, body)), redirect: "follow" });
+  } catch (x) { throw new Error(`fetch ke Apps Script gagal (${x.name}: ${x.message}) — kemungkinan CORS/redirect atau jaringan`); }
+  const ms = Math.round(performance.now() - t0), text = await res.text();
+  let j; try { j = JSON.parse(text); } catch (x) { throw new Error(`Respons bukan JSON (HTTP ${res.status}): ${text.slice(0, 200)}`); }
+  if (!quiet) log(`GAS ${body.action} → HTTP ${res.status}, ${ms} ms`, j);
+  j._ms = ms; j._url = res.url.split("?")[0];
+  return j;
+}
+$("#btnPing").onclick = async () => {
+  try { const j = await gas({ action: "ping" }); result("0. Ping Apps Script", j.ok ? "PASS" : "FAIL", `respons terbaca dari ${j._url}, ${j._ms} ms`); }
+  catch (x) { result("0. Ping Apps Script", "FAIL", x.message); }
+};
+
+/* ---------- 1. Data ---------- */
+$("#btnData").onclick = async () => {
+  try {
+    const realPin = cfg.pin; cfg.pin = "salah-" + Math.random();
+    const bad = await gas({ action: "data", submissionId: uid(), table: "poc", row: { a: 1 } }); cfg.pin = realPin;
+    result("1a. PIN salah ditolak", bad.error === "BAD_PIN" ? "PASS" : "FAIL", `error=${bad.error}, sisa=${bad.remaining}`);
+    const id = uid(), row = { kode: "E00-LLT-T05", ph: 7.1, catatan: "uji PoC" };
+    const a = await gas({ action: "data", submissionId: id, table: "interval", row, createdAtLocal: new Date().toISOString() });
+    const b = await gas({ action: "data", submissionId: id, table: "interval", row });
+    result("1b. Data masuk Sheets", a.ok && !a.duplicate ? "PASS" : "FAIL", `baris ${a.row}, ${a._ms} ms`);
+    result("1c. Kirim ulang ID sama tidak dobel", b.ok && b.duplicate && b.row === a.row ? "PASS" : "FAIL", `duplicate=${b.duplicate}, baris ${b.row}`);
+    const same = uid(), par = await Promise.all([1, 2, 3, 4, 5].map(() => gas({ action: "data", submissionId: same, table: "poc", row: { n: 1 } }, true)));
+    const fresh = par.filter((x) => x.ok && !x.duplicate).length;
+    result("1d. 5 kiriman serentak ID sama → 1 baris", fresh === 1 && par.every((x) => x.ok) ? "PASS" : "FAIL", `baris baru=${fresh}, gagal=${par.filter((x) => !x.ok).length}`);
+    const dist = await Promise.all([1, 2, 3, 4, 5].map(() => gas({ action: "data", submissionId: uid(), table: "poc", row: { n: 2 } }, true)));
+    result("1e. 5 kiriman serentak ID beda → 5 baris", dist.every((x) => x.ok && !x.duplicate) ? "PASS" : "FAIL", `ok=${dist.filter((x) => x.ok).length}, maks ${Math.max(...dist.map((x) => x._ms))} ms`);
+  } catch (x) { result("1. Data", "FAIL", x.message); }
+};
+
+/* ---------- 2. Foto ---------- */
+function shrink(file, max = 1600) {
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => { const s = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); c.toBlob((b) => (b ? res(b) : rej(new Error("toBlob gagal"))), "image/jpeg", 0.82); };
+    img.onerror = () => rej(new Error("Gambar tidak bisa dibaca (HEIC?)")); img.src = url;
+  });
+}
+function b64(blob) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = () => rej(r.error); r.readAsDataURL(blob); }); }
+$("#btnPhoto").onclick = async () => {
+  const f = $("#photoIn").files[0]; if (!f) return log("Pilih foto dulu");
+  try {
+    const blob = await shrink(f), id = uid();
+    log(`Foto ${f.name} ${mb(f.size)} → ${mb(blob.size)}`);
+    const body = { action: "photo", mediaId: id, fileName: `E00-LLT-FOTO-POC-${id.slice(0, 6)}.jpg`, mimeType: "image/jpeg", eventId: "E00", lokasi: "LLT", base64: await b64(blob) };
+    const a = await gas(body), b = await gas(body);
+    result("2a. Foto masuk Drive + MEDIA_MANIFEST", a.ok && !a.duplicate ? "PASS" : "FAIL", `${mb(blob.size)}, ${a._ms} ms, fileId ${a.fileId || a.error}`);
+    result("2b. Kirim ulang foto tidak dobel", b.ok && b.duplicate ? "PASS" : "FAIL", `duplicate=${b.duplicate}`);
+  } catch (x) { result("2. Foto", "FAIL", x.message); }
+};
+
+/* ---------- File uji & sidik ---------- */
+function dummyFile(sizeMB) {
+  const size = sizeMB * 1048576, part = new Uint8Array(1048576);
+  let s = 12345; for (let i = 0; i < part.length; i++) { s = (s * 1103515245 + 12345) >>> 0; part[i] = s >>> 24; }
+  const parts = []; for (let i = 0; i < sizeMB; i++) { const p = part.slice(); p[0] = i & 255; p[1] = (i >> 8) & 255; parts.push(p); }
+  return new File(parts, `POC-DUMMY-${sizeMB}MB.mp4`, { type: "video/mp4" });
+}
+async function fingerprint(file) {
+  const n = Math.min(1048576, file.size);
+  const h = async (b) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await b.arrayBuffer()))).slice(0, 6).map((x) => x.toString(16).padStart(2, "0")).join("");
+  return `${file.size}:${await h(file.slice(0, n))}:${await h(file.slice(file.size - n))}`;
+}
+async function getVideoFile() {
+  if ($("#vidSrc").value === "dummy") return dummyFile(+$("#dummyMB").value);
+  const f = $("#vidIn").files[0]; if (!f) throw new Error("Pilih video dulu"); return f;
+}
+$("#cmpIn").onchange = async (ev) => {
+  const f = ev.target.files[0]; if (!f) return;
+  const fp = await fingerprint(f), tr = document.createElement("tr");
+  tr.innerHTML = `<td></td><td>${mb(f.size)}</td><td>${f.type || "?"}</td><td>${fp.split(":").slice(1).join(":")}</td>`; tr.firstChild.textContent = f.name; $("#cmpTbl").appendChild(tr);
+  const rows = $("#cmpTbl").rows; if (rows.length >= 3) { const same = rows[rows.length - 1].cells[3].textContent === rows[rows.length - 2].cells[3].textContent && rows[rows.length - 1].cells[1].textContent === rows[rows.length - 2].cells[1].textContent; result("iPhone: file sama dari 2 pilihan", same ? "PASS" : "FAIL", same ? "sidik identik" : "sidik/ukuran berbeda → iPhone mengonversi video"); }
+  ev.target.value = "";
+};
+
+/* ---------- 3/4. Upload langsung ke Drive ---------- */
+async function putChunk(uri, file, start, end) {
+  const headers = { "Content-Range": end > start ? `bytes ${start}-${end - 1}/${file.size}` : `bytes */${file.size}` };
+  let res;
+  try { res = await fetch(uri, { method: "PUT", headers, body: end > start ? file.slice(start, end) : null }); }
+  catch (x) { return { netError: `${x.name}: ${x.message}` }; }
+  const range = res.headers.get("Range"), out = { status: res.status, range };
+  if (res.status === 200 || res.status === 201) { try { out.file = await res.json(); } catch (x) { out.parseError = x.message; } }
+  else if (res.status !== 308) out.body = (await res.text()).slice(0, 300);
+  return out;
+}
+function nextFromRange(range) { const m = /bytes=0-(\d+)/.exec(range || ""); return m ? +m[1] + 1 : 0; }
+async function directLoop(job, file, from, label) {
+  const CH = job.chunk, t0 = performance.now(); let off = from, n = 0, sawRange = false, sawNullRange = false;
+  while (off < file.size) {
+    const end = Math.min(off + CH, file.size), r = await putChunk(job.uri, file, off, end);
+    if (r.netError) { result(`${label}: PUT chunk`, "FAIL", `byte ${off}: ${r.netError} — kemungkinan CORS (preflight) atau jaringan`); return null; }
+    if (r.status === 308) {
+      if (r.range) sawRange = true; else sawNullRange = true;
+      off = r.range ? nextFromRange(r.range) : end; n++;
+      prog(off, file.size, `${mb(off)} / ${mb(file.size)} terkonfirmasi (Range ${r.range === null ? "TIDAK TERBACA" : r.range})`);
+      if (job.stopAfter && n >= job.stopAfter) { job.offset = off; localStorage.setItem(LS + "-pending", JSON.stringify(job)); result(`${label}: putus sengaja`, "INFO", `berhenti di ${mb(off)}; tekan "Lanjutkan upload tertunda"`); return "paused"; }
+      continue;
+    }
+    if (r.status === 200 || r.status === 201) {
+      prog(file.size, file.size, "Selesai");
+      result(`${label}: header Range pada 308 terbaca`, sawRange && !sawNullRange ? "PASS" : sawNullRange ? "FAIL" : "INFO", sawNullRange ? "res.headers.get('Range') = null (header tidak diekspos CORS)" : sawRange ? "terbaca" : "tidak ada respons 308");
+      result(`${label}: upload selesai`, r.file && r.file.id ? "PASS" : "FAIL", `${mb(file.size)} dalam ${((performance.now() - t0) / 1000).toFixed(1)} detik, fileId ${r.file && r.file.id}`);
+      return r.file;
+    }
+    result(`${label}: PUT chunk`, "FAIL", `HTTP ${r.status} ${r.body || ""}`); return null;
+  }
+}
+async function finalize(job, file, fileObj, path) {
+  const f = await gas({ action: "finalize", mediaId: job.mediaId, fileId: fileObj.id, sizeBytes: file.size, fingerprint: job.fp, eventId: "E00", lokasi: "LLT", path });
+  result(`${path}: finalisasi + MEDIA_MANIFEST`, f.ok ? "PASS" : "FAIL", f.ok ? `baris ${f.row}, link ${f.webViewLink ? "ada" : "-"}` : f.error);
+  const g = await gas({ action: "finalize", mediaId: job.mediaId, fileId: fileObj.id, sizeBytes: file.size }, true);
+  result(`${path}: finalisasi ulang tidak dobel`, g.ok && g.duplicate ? "PASS" : "FAIL", `duplicate=${g.duplicate}`);
+  localStorage.removeItem(LS + "-pending");
+}
+$("#btnVid").onclick = async () => {
+  const mode = $("#vidMode").value, btn = $("#btnVid"); btn.disabled = true;
+  try {
+    const file = await getVideoFile(), fp = await fingerprint(file), mediaId = uid(), chunk = +$("#chunkMB").value * 1048576;
+    log(`File ${file.name} ${mb(file.size)} ${file.type}, sidik ${fp}`);
+    if (mode === "relay") { await relayRun(file, fp, mediaId); return; }
+    const withOrigin = mode === "direct-origin", label = withOrigin ? "3a langsung+Origin" : "3b langsung";
+    const init = await gas({ action: "initUpload", mediaId, fileName: file.name.replace(/\s+/g, "_"), mimeType: file.type || "video/mp4", sizeBytes: file.size, withOrigin, origin: location.origin, eventId: "E00", lokasi: "LLT" });
+    if (!init.ok) { result(`${label}: inisiasi sesi`, "FAIL", `${init.error} ${init.driveStatus || ""} ${init.body || ""}`); return; }
+    result(`${label}: inisiasi sesi`, "PASS", `sesi dibuat (${init._ms} ms), Origin ${init.withOrigin ? "ikut" : "tidak"}`);
+    const job = { mode, label, uri: init.sessionUri, mediaId, fp, size: file.size, name: file.name, chunk, src: $("#vidSrc").value, dummyMB: +$("#dummyMB").value, stopAfter: $("#stopEarly").checked ? 2 : 0 };
+    const out = await directLoop(job, file, 0, label);
+    if (out && out !== "paused") await finalize(job, file, out, withOrigin ? "direct-origin" : "direct");
+  } catch (x) { result("Upload video", "FAIL", x.message); }
+  finally { btn.disabled = false; }
+};
+$("#btnResume").onclick = async () => {
+  const job = JSON.parse(localStorage.getItem(LS + "-pending") || "null");
+  if (!job) return log("Tidak ada upload tertunda");
+  try {
+    const file = job.src === "dummy" ? dummyFile(job.dummyMB) : await getVideoFile(), fp = await fingerprint(file);
+    if (fp !== job.fp) { result("4. Cek sidik file sebelum resume", "FAIL", `sidik berbeda (awal ${job.fp}, sekarang ${fp}) — upload tidak dilanjutkan`); return; }
+    result("4. Cek sidik file sebelum resume", "PASS", "file sama");
+    if (job.mode === "relay") { await relayRun(file, fp, job.mediaId, true); return; }
+    const st = await putChunk(job.uri, file, 0, 0);
+    if (st.netError || st.status !== 308) { result("4. Cek status sesi", st.status === 200 || st.status === 201 ? "INFO" : "FAIL", st.netError || `HTTP ${st.status} ${st.body || ""}`); if (st.file) await finalize(job, file, st.file, "direct"); return; }
+    const from = nextFromRange(st.range);
+    result("4. Cek status sesi", st.range ? "PASS" : "FAIL", st.range ? `server sudah menerima sampai ${mb(from)} (${st.range})` : "Range tidak terbaca, tidak bisa tahu posisi");
+    if (!st.range) return;
+    job.stopAfter = 0;
+    const out = await directLoop(job, file, from, job.label + " (resume)");
+    if (out && out !== "paused") await finalize(job, file, out, job.mode === "direct-origin" ? "direct-origin" : "direct");
+  } catch (x) { result("4. Resume", "FAIL", x.message); }
+};
+
+/* ---------- 5. Relay lewat Apps Script ---------- */
+async function relayRun(file, fp, mediaId, resume) {
+  const label = "5 relay", CH = 4 * 1048576, t0 = performance.now(); let off = 0;
+  if (!resume) {
+    const init = await gas({ action: "relayInit", mediaId, fileName: file.name.replace(/\s+/g, "_"), mimeType: file.type || "video/mp4", sizeBytes: file.size });
+    if (!init.ok) { result(`${label}: inisiasi`, "FAIL", init.error + " " + (init.body || "")); return; }
+    result(`${label}: inisiasi`, "PASS", `${init._ms} ms`);
+  } else {
+    const st = await gas({ action: "relayChunk", mediaId, total: file.size, statusOnly: true });
+    off = st.range ? nextFromRange(st.range) : 0; result(`${label}: cek status`, st.ok ? "PASS" : "FAIL", `lanjut dari ${mb(off)} (${st.range})`);
+  }
+  let n = 0, maxMs = 0;
+  while (off < file.size) {
+    const end = Math.min(off + CH, file.size), body = await b64(file.slice(off, end));
+    let r; try { r = await gas({ action: "relayChunk", mediaId, start: off, total: file.size, base64: body }, true); }
+    catch (x) { result(`${label}: chunk`, "FAIL", `byte ${off}: ${x.message}`); return; }
+    maxMs = Math.max(maxMs, r.serverMs || 0);
+    if (!r.ok) { result(`${label}: chunk`, "FAIL", `byte ${off}: Drive ${r.driveStatus} ${r.error || ""} ${r.body || ""}`); return; }
+    if (r.file) { prog(file.size, file.size, "Selesai"); result(`${label}: upload selesai`, "PASS", `${mb(file.size)} dalam ${((performance.now() - t0) / 1000).toFixed(1)} detik, chunk terlama ${maxMs} ms di server`); await finalize({ mediaId, fp }, file, r.file, "relay"); return; }
+    off = r.range ? nextFromRange(r.range) : end; n++;
+    prog(off, file.size, `${mb(off)} / ${mb(file.size)} (relay, ${r.serverMs} ms/chunk)`);
+    if ($("#stopEarly").checked && n >= 2 && !resume) { localStorage.setItem(LS + "-pending", JSON.stringify({ mode: "relay", mediaId, fp, size: file.size, src: $("#vidSrc").value, dummyMB: +$("#dummyMB").value })); result(`${label}: putus sengaja`, "INFO", `berhenti di ${mb(off)}`); return; }
+  }
+}
+
+/* ---------- Laporan ---------- */
+$("#btnCopy").onclick = async () => {
+  const head = `# Laporan PoC Upload\nWaktu: ${new Date().toISOString()}\nPerangkat: ${cfg.dev}\nUser agent: ${navigator.userAgent}\nLingkungan: ${await env()}\n\n| Uji | Hasil | Detail |\n|---|---|---|\n`;
+  const body = results.map((r) => `| ${r.test} | ${r.status} | ${String(r.detail).replace(/\|/g, "/")} |`).join("\n");
+  const text = head + body + "\n\n## Log\n```\n" + $("#log").textContent.slice(-6000) + "\n```\n";
+  try { await navigator.clipboard.writeText(text); alert("Laporan disalin. Tempel ke Claude."); } catch (x) { prompt("Salin laporan ini:", text); }
+};
+$("#btnClear").onclick = () => { results.length = 0; $("#resTbl").innerHTML = "<tr><th>Uji</th><th>Hasil</th><th>Detail</th></tr>"; $("#log").textContent = ""; };
+loadCfg();
+</script>
+</body>
+</html>

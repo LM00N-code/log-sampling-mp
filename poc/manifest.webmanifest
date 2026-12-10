@@ -1,0 +1,9 @@
+{
+  "name": "PoC Upload Log Sampling MP",
+  "short_name": "PoC Upload",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f6f9",
+  "theme_color": "#1f4e79"
+}
