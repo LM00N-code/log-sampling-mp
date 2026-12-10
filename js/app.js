@@ -1,6 +1,6 @@
 "use strict";
 /* ================= Konstanta ================= */
-const APP_VERSION = "0.3.0";
+const APP_VERSION = "0.3.1";
 const LOKS = ["LLT", "LLR", "K"];
 const BASE_IV = ["T05", "T10", "T15", "T20"];
 const FT_IV = ["T30", "T40", "T55", "T70"];

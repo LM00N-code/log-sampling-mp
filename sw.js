@@ -1,6 +1,6 @@
 /* Service worker: app shell bisa dibuka tanpa sinyal.
    Strategi network-first: saat online selalu ambil versi terbaru, saat offline pakai cache. */
-const CACHE = "log-sampling-v0.3.0";
+const CACHE = "log-sampling-v0.3.1";
 const SHELL = ["./", "index.html", "css/styles.css", "js/config.js", "js/store.js", "js/sync.js", "js/video.js", "js/app.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
