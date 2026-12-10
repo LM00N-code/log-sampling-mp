@@ -47,7 +47,10 @@ progress{width:100%;height:14px}
 
 <div class="card">
   <h2>2. Foto → Drive</h2>
-  <input type="file" id="photoIn" accept="image/*">
+  <p class="muted">Foto langsung dibaca begitu dipilih. Coba keduanya: dari kamera dan dari galeri.</p>
+  <label>Ambil dari kamera</label><input type="file" id="photoCam" accept="image/*" capture="environment">
+  <label>Pilih dari galeri / file</label><input type="file" id="photoIn" accept="image/*">
+  <p class="muted" id="photoState">Belum ada foto.</p>
   <button class="pri" id="btnPhoto">Kirim foto</button>
 </div>
 
@@ -166,8 +169,24 @@ async function shrinkBitmap(file, max = 1600) {
   c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); bmp.close && bmp.close();
   return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("toBlob gagal"))), "image/jpeg", 0.82));
 }
+let photoCopy = null, photoSrc = "";
+async function onPhotoPicked(ev, src) {
+  const f0 = ev.target.files[0]; ev.target.value = ""; if (!f0) return;
+  log(`Foto dipilih (${src}): nama ${f0.name}, tipe "${f0.type || "kosong"}", ${mb(f0.size)}`);
+  try {
+    const buf = await f0.arrayBuffer();
+    photoCopy = new File([buf], f0.name, { type: f0.type || "image/jpeg" }); photoSrc = src;
+    $("#photoState").textContent = `Siap dikirim: ${f0.name} (${mb(f0.size)}, ${src})`;
+    result(`2. Baca isi foto (${src})`, "PASS", `${mb(buf.byteLength)} terbaca langsung saat dipilih`);
+  } catch (x) {
+    photoCopy = null; $("#photoState").textContent = "Foto tidak bisa dibaca.";
+    result(`2. Baca isi foto (${src})`, "FAIL", `${x.name}: ${x.message}`);
+  }
+}
+$("#photoCam").onchange = (ev) => onPhotoPicked(ev, "kamera");
+$("#photoIn").onchange = (ev) => onPhotoPicked(ev, "galeri");
 $("#btnPhoto").onclick = async () => {
-  const f = $("#photoIn").files[0]; if (!f) return log("Pilih foto dulu");
+  const f = photoCopy; if (!f) return log("Ambil atau pilih foto dulu");
   try {
     log(`Foto dipilih: nama ${f.name}, tipe "${f.type || "kosong"}", ${mb(f.size)}`);
     let blob, how;
@@ -186,7 +205,7 @@ $("#btnPhoto").onclick = async () => {
     result("2. Cara memproses foto", "INFO", `${how}, tipe asal "${f.type || "kosong"}"`);
     const body = { action: "photo", mediaId: id, fileName: `E00-LLT-FOTO-POC-${id.slice(0, 6)}.${ext}`, mimeType: blob.type, eventId: "E00", lokasi: "LLT", base64: await b64(blob) };
     const a = await gas(body), b = await gas(body);
-    result("2a. Foto masuk Drive + MEDIA_MANIFEST", a.ok && !a.duplicate ? "PASS" : "FAIL", `${mb(blob.size)}, ${a._ms} ms, fileId ${a.fileId || a.error}`);
+    result(`2a. Foto (${photoSrc}) masuk Drive + MEDIA_MANIFEST`, a.ok && !a.duplicate ? "PASS" : "FAIL", `${mb(blob.size)}, ${a._ms} ms, fileId ${a.fileId || a.error}`);
     result("2b. Kirim ulang foto tidak dobel", b.ok && b.duplicate ? "PASS" : "FAIL", `duplicate=${b.duplicate}`);
   } catch (x) { result("2. Foto", "FAIL", x.message); }
 };
