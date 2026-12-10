@@ -1,6 +1,6 @@
 "use strict";
 /* ================= Konstanta ================= */
-const APP_VERSION = "0.3.3";
+const APP_VERSION = "0.3.4";
 const DEFAULT_LOKS = [{ kode: "LLT", titik: "JND03 (Jl. Juanda)", kontrol: false }, { kode: "LLR", titik: "Jl D", kontrol: false }, { kode: "K", titik: "Jl 7", kontrol: true }];
 const BASE_IV = ["T05", "T10", "T15", "T20"];
 const FT_IV = ["T30", "T40", "T55", "T70"];
@@ -69,6 +69,7 @@ function lokDefs() { const p = S.settings.project; return p && Array.isArray(p.l
 function lokList() { return lokDefs().map((x) => x.kode); }
 function lokInfo(k) { return lokDefs().find((x) => x.kode === k) || { kode: k, titik: (S.settings.titik || {})[k] || "", kontrol: k === "K" }; }
 function isKontrol(k) { return !!lokInfo(k).kontrol; }
+function videoOn() { const p = S.settings.project; return p ? p.tampil_video !== false : S.settings.tampilVideo !== false; }
 function canEditLists() { return !S.settings.project || S.settings.project.role === "host"; }
 function teamNames() { const p = S.settings.project; return [...new Set([...(p && p.tim) || [], ...S.settings.nama])].filter(Boolean); }
 async function addName(n) {
@@ -117,12 +118,20 @@ const COLS = {
   lokasi: ["kode_lokasi", "kode_event", "lokasi", "titik", "petugas_sampel", "petugas_data", "lintang", "bujur", "akurasi_m", "jam_runoff_mulai", "jam_runoff_berhenti", "kondisi_aliran", "kondisi_permukaan", "kondisi_traffic", "verifikasi_catchment", "ada_kendaraan_kontrol", "nama_file_video", "jam_video_mulai", "jam_video_selesai", "status_video", "link_video", "catatan"],
   interval: ["kode_sampel_MP", "kode_sampel_TSS", "kode_event", "lokasi", "interval", "jam_target", "jam_aktual", "jam_diedit", "pH", "EC_uS_cm", "turbidity_NTU", "V_L", "t_detik", "Q_L_detik", "botol_MP", "botol_TSS", "catatan"],
   field_blank: ["kode", "kode_event", "lokasi", "jam_dibuat", "volume_mL", "alat_dibilas", "catatan"],
-  air_hujan: ["kode", "kode_event", "lokasi_collector", "jam_buka", "jam_tutup", "durasi_menit", "volume_aktual_mL", "catatan"],
+  air_hujan: ["kode", "kode_event", "lokasi_collector", "jam_buka", "jam_tutup", "durasi_menit", "volume_aktual_mL", "alat", "diameter_cm", "luas_cm2", "curah_hujan_mm", "intensitas_mm_jam", "catatan"],
   insiden: ["kode_event", "lokasi", "jam", "kode_botol", "kejadian", "tindakan", "perangkat"],
   traffic_5menit: ["kode_lokasi", "kode_event", "lokasi", "segmen_menit", "MC", "LV", "HV", "O", "total"],
   kecepatan: ["kode_lokasi", "kode_event", "lokasi", "jenis", "jarak_m", "waktu_detik", "kecepatan_km_jam"],
   foto: ["nama_file", "kode_event", "lokasi", "jenis", "jam", "lintang", "bujur", "status_kirim", "link"],
 };
+/* Curah hujan dari penampung: tinggi hujan (mm) = volume (mL = cm³) / luas mulut (cm²) × 10 */
+function rain(a) {
+  const d = num(a.diam), v = num(a.volume), luas = d ? Math.PI * (d / 2) ** 2 : null;
+  const menit = a.buka && a.tutup ? (new Date(a.tutup) - new Date(a.buka)) / 60000 : null;
+  const mm = luas && v != null ? (v / luas) * 10 : null, inten = mm != null && menit ? mm / (menit / 60) : null;
+  return { luas, menit: round(menit, 1), mm, inten };
+}
+function rainText(a) { const r = rain(a); return r.mm == null ? "Isi diameter dan volume untuk menghitung" : `Luas ${fmtN(r.luas, 1)} cm² · curah hujan <b>${fmtN(r.mm, 2)} mm</b>${r.inten != null ? ` · intensitas <b>${fmtN(r.inten, 1)} mm/jam</b>` : ""}`; }
 function trCounts(T) {
   const c = {}; T.segs.forEach((s) => (c[s] = { MC: 0, LV: 0, HV: 0, O: 0 }));
   T.log.forEach((x) => { if (c[x.seg]) c[x.seg][x.k] += x.d; });
@@ -139,7 +148,7 @@ function records() {
     });
   });
   Object.values(S.fb).forEach((f) => add("field_blank", f.id, { kode: f.id, kode_event: f.ev, lokasi: f.lok, jam_dibuat: fmtT(f.jam), volume_mL: num(f.volume), alat_dibilas: f.alat, catatan: f.catatan }, f.updated));
-  Object.values(S.ah).filter((a) => a.buka || a.volume || a.catatan).forEach((a) => add("air_hujan", a.id, { kode: a.id, kode_event: a.ev, lokasi_collector: a.lok, jam_buka: fmtT(a.buka), jam_tutup: fmtT(a.tutup), durasi_menit: a.buka && a.tutup ? round((new Date(a.tutup) - new Date(a.buka)) / 60000, 1) : null, volume_aktual_mL: num(a.volume), catatan: a.catatan }, a.updated));
+  Object.values(S.ah).filter((a) => a.buka || a.volume || a.catatan).forEach((a) => add("air_hujan", a.id, { kode: a.id, kode_event: a.ev, lokasi_collector: a.lok, jam_buka: fmtT(a.buka), jam_tutup: fmtT(a.tutup), durasi_menit: rain(a).menit, volume_aktual_mL: num(a.volume), alat: a.alat, diameter_cm: num(a.diam), luas_cm2: round(rain(a).luas, 2), curah_hujan_mm: round(rain(a).mm, 2), intensitas_mm_jam: round(rain(a).inten, 2), catatan: a.catatan }, a.updated));
   S.insiden.forEach((i) => add("insiden", i.id, { kode_event: i.ev, lokasi: i.lok, jam: fmtT(i.jam), kode_botol: i.kode, kejadian: i.jenis, tindakan: i.tindakan, perangkat: i.by }, i.jam));
   Object.values(S.traffic).forEach((T) => {
     const C = trCounts(T);
@@ -227,16 +236,18 @@ function renderHeader() {
   sel.innerHTML = codes.length ? codes.map((c) => `<option ${c === S.settings.cur.ev ? "selected" : ""}>${c}</option>`).join("") : `<option value="">(belum ada)</option>`;
   $("#selLok").innerHTML = lokList().map((l) => `<option ${l === curLok() ? "selected" : ""}>${esc(l)}</option>`).join("");
   const st = Sync.status, on = Sync.enabled(), chips = [];
-  if (!Store.status.ok) chips.push(`<span class="bad">⚠ gagal simpan: ${esc(Store.status.lastError)}</span>`);
   if (S.settings.project) chips.push(`<span>${esc(S.settings.project.id)}${S.settings.project.role === "host" ? " · host" : ""}</span>`);
-  if (!on) chips.push(`<span class="warn">${S.settings.project ? "Belum tersambung" : "Mode lokal"}</span>`);
+  if (!Store.status.ok) chips.push(`<button class="dotchip" data-act="show-log"><i class="dot r"></i>Simpan</button>`);
+  if (!on) chips.push(`<button class="dotchip" data-act="show-log"><i class="dot x"></i>${S.settings.project ? "Belum tersambung" : "Mode lokal"}</button>`);
   else {
-    chips.push(`<span class="${st.pendingData ? "warn" : ""}">Data: ${st.running ? "mengirim…" : st.pendingData ? st.pendingData + " menunggu" : "terkirim"}</span>`);
-    chips.push(`<span class="${st.failedFoto ? "bad" : st.pendingFoto ? "warn" : ""}">Foto: ${st.pendingFoto ? st.pendingFoto + " menunggu" : "terkirim"}</span>`);
-    if (!navigator.onLine) chips.push(`<span class="warn">Offline</span>`);
-    else if (st.lastError) chips.push(`<span class="bad">${esc(st.lastError)}</span>`);
+    const dc = st.lastError && navigator.onLine ? "r" : st.running || st.pendingData || !navigator.onLine ? "y" : "g";
+    const fc = st.failedFoto ? "r" : st.pendingFoto ? (S.settings.project && !S.settings.project.izin_foto ? "x" : "y") : "g";
+    chips.push(`<button class="dotchip" data-act="show-log"><i class="dot ${dc}"></i>Data</button>`);
+    chips.push(`<button class="dotchip" data-act="show-log"><i class="dot ${fc}"></i>Foto</button>`);
   }
   $("#modeTxt").innerHTML = `<div class="sync">${chips.join("")}<span>${esc(S.settings.device)}</span></div>`;
+  const isHost = !!(S.settings.project && S.settings.project.role === "host");
+  $("#navPantau").hidden = !isHost; if (tab === "pantau" && !isHost) tab = "lapangan";
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   document.documentElement.style.setProperty("--hh", document.querySelector("header").offsetHeight + "px");
 }
@@ -262,8 +273,7 @@ function renderLapangan() {
   if (!L.runoffMulai) h += `<button class="ok big" data-act="runoff-start">▶ RUNOFF MULAI</button><p class="muted">Tekan saat limpasan pertama terlihat di titik sampling. Timer T05–T20 dimulai dari sini.</p>`;
   else h += `<div class="btnrow"><div>Mulai ${timeChip(L.runoffMulai, "lokasi:" + L.id + ":runoffMulai", L.runoffMulaiEdit)}</div><div>Berhenti ${L.runoffBerhenti ? timeChip(L.runoffBerhenti, "lokasi:" + L.id + ":runoffBerhenti", L.runoffBerhentiEdit) : `<button class="sm" data-act="stamp" data-target="lokasi:${L.id}:runoffBerhenti">⏹ Runoff berhenti</button>`}</div></div>`;
   h += `</div>`;
-  h += `<div class="card"><h2>Field blank <span class="code">${fb.id}</span></h2>
-    <p class="muted">Setelah tiba, sebelum alat menyentuh limpasan: tuang akuades melewati alat ke botol kaca, di tempat terlindung hujan.</p>
+  h += `<div class="card"><h2>Field blank</h2>
     <div class="grid3">
       <div><label>Jam dibuat</label>${fb.jam ? timeChip(fb.jam, "fb:" + fb.id + ":jam", fb.jamEdit) : `<button class="sm" data-act="stamp" data-target="fb:${fb.id}:jam">Catat jam</button>`}</div>
       <div><label>Volume (mL)</label><input inputmode="decimal" data-bind="fb:${fb.id}:volume" value="${esc(fb.volume)}"></div>
@@ -273,14 +283,18 @@ function renderLapangan() {
   </div>`;
   if (holdAH) {
     const rem = ah.buka && !ah.tutup ? 1200 - (Date.now() - new Date(ah.buka)) / 1000 : null;
-    h += `<div class="card"><h2>Air hujan <span class="code">${ah.id}</span></h2>
-      <p class="muted">Corong stainless di atas botol kaca. Buka saat runoff muncul di lokasi ini, tampung 20 menit.</p>
+    if (ah.alat == null && S.settings.alatHujan) ah.alat = S.settings.alatHujan;
+    if (ah.diam == null && S.settings.diamHujan) ah.diam = S.settings.diamHujan;
+    h += `<div class="card"><h2>Air hujan & curah hujan</h2>
       <div class="grid">
         <div><label>Jam buka</label>${ah.buka ? timeChip(ah.buka, "ah:" + ah.id + ":buka", ah.bukaEdit) : `<button class="sm ok" data-act="ah-open">Buka collector</button>`}</div>
         <div><label>Jam tutup ${rem != null ? `<span class="pill ${rem <= 0 ? "bad" : ""}" id="ahRem">${rem > 0 ? "sisa " + fmtDur(rem) : "waktunya tutup!"}</span>` : ""}</label>${ah.tutup ? timeChip(ah.tutup, "ah:" + ah.id + ":tutup", ah.tutupEdit) : `<button class="sm" data-act="stamp" data-target="ah:${ah.id}:tutup" ${ah.buka ? "" : "disabled"}>Tutup collector</button>`}</div>
-        <div><label>Volume aktual (mL)</label><input inputmode="decimal" data-bind="ah:${ah.id}:volume" value="${esc(ah.volume)}"></div>
+        <div><label>Volume tertampung (mL)</label><input inputmode="decimal" data-bind="ah:${ah.id}:volume" value="${esc(ah.volume)}"></div>
+        <div><label>Alat penampung</label><input data-bind="ah:${ah.id}:alat" value="${esc(ah.alat)}" placeholder="mis. corong stainless"></div>
+        <div><label>Diameter mulut (cm)</label><input inputmode="decimal" data-bind="ah:${ah.id}:diam" value="${esc(ah.diam)}"></div>
         <div><label>Catatan</label><input data-bind="ah:${ah.id}:catatan" value="${esc(ah.catatan)}"></div>
-      </div></div>`;
+      </div>
+      <p class="muted" id="ahCalc" style="margin-top:8px">${rainText(ah)}</p></div>`;
   }
   h += `<div class="card"><h2>Sampel per interval</h2>`;
   list.forEach((c) => {
@@ -288,7 +302,6 @@ function renderLapangan() {
     h += `<div class="iv ${iv.aktual ? "done" : ""} ${c === nextIv && L.runoffMulai ? "next" : ""}">
       <div class="ivhead"><b>${c}</b><span class="muted">target ${tgt ? fmtHM(tgt) : "–"}</span>
         ${iv.aktual ? timeChip(iv.aktual, `iv:${L.id}:${c}:aktual`, iv.aktualEdit) : `<button class="pri sm" data-act="take" data-iv="${c}" ${L.runoffMulai ? "" : "disabled"}>Ambil sampel</button>`}</div>
-      <div class="muted" style="margin-bottom:6px"><span class="code">${sampleCode(e.code, lok, c)}</span> · <span class="code">${sampleCode(e.code, lok, c)}-TSS</span></div>
       <div class="btnrow" style="margin-bottom:8px">
         <label class="chk"><input type="checkbox" data-bind="iv:${L.id}:${c}:mp" ${iv.mp ? "checked" : ""}>Botol MP</label>
         <label class="chk"><input type="checkbox" data-bind="iv:${L.id}:${c}:tss" ${iv.tss ? "checked" : ""}>Botol TSS</label>
@@ -316,9 +329,9 @@ function renderLapangan() {
     <div class="grid">${OPS.kondLok.map((k) => `<label class="chk"><input type="checkbox" data-act="kond" value="${esc(k)}" ${L.kondLok.includes(k) ? "checked" : ""}>${esc(k)}</label>`).join("")}</div>
     <label style="margin-top:8px">Catatan lokasi</label><textarea data-bind="lokasi:${L.id}:catatan">${esc(L.catatan)}</textarea>
   </div>`;
-  if (!isKontrol(lok)) {
+  if (!isKontrol(lok) && videoOn()) {
     h += `<div class="card"><h2>Video traffic</h2>
-      <p class="muted">Nama file: <span class="code">${videoName(e.code, lok)}</span>. ${ft ? "Full-time: rekam sampai sampling selesai." : "Rekam 20 menit sejak runoff."} Upload video lewat link yang disediakan.</p>
+      <p class="muted">${ft ? "Full-time: rekam sampai sampling selesai." : "Rekam 20 menit sejak runoff."}</p>
       ${pj.link_video_luar ? `<a class="btnlink" href="${esc(pj.link_video_luar)}" target="_blank" rel="noopener">📂 Buka folder upload dosen</a>` : ""}
       <div class="grid">
         <div><label>Video mulai</label>${L.vidMulai ? timeChip(L.vidMulai, "lokasi:" + L.id + ":vidMulai", L.vidMulaiEdit) : `<button class="sm" data-act="stamp" data-target="lokasi:${L.id}:vidMulai">Catat mulai</button>`}</div>
@@ -326,14 +339,14 @@ function renderLapangan() {
         <div><label>Status video</label><select data-bind="lokasi:${L.id}:video">${opts(OPS.video, L.video, false)}</select></div>
         <div><label>Link (opsional)</label><input data-bind="lokasi:${L.id}:link" value="${esc(L.link)}"></div>
       </div>${pj.izin_video ? videoUploadBox(e.code, lok) : ""}</div>`;
-  } else {
+  } else if (isKontrol(lok)) {
     h += `<div class="card"><h2>Kendaraan di kontrol</h2><label class="chk"><input type="checkbox" data-bind="lokasi:${L.id}:adaKendaraan" ${L.adaKendaraan ? "checked" : ""}>Ada kendaraan lewat selama sampling</label></div>`;
   }
   const ins = S.insiden.filter((i) => i.ev === e.code && i.lok === lok);
   h += `<div class="card"><h2>Insiden</h2>
     ${ins.length ? `<table><tr><th>Jam</th><th>Kode</th><th>Kejadian</th><th>Tindakan</th><th></th></tr>${ins.map((i) => `<tr><td>${fmtHM(i.jam)}</td><td class="code">${esc(i.kode)}</td><td>${esc(i.jenis)}</td><td>${esc(i.tindakan)}</td><td><button class="sm" data-act="del-ins" data-id="${i.id}">✕</button></td></tr>`).join("")}</table>` : `<p class="muted">Belum ada insiden.</p>`}
     <hr><div class="grid">
-      <div><label>Kode botol</label><select id="insKode">${opts([...list.map((c) => sampleCode(e.code, lok, c)), fb.id, ...(holdAH ? [ah.id] : []), "(umum)"], "", false)}</select></div>
+      <div><label>Kode botol</label><select id="insKode">${[...list.map((c) => [sampleCode(e.code, lok, c), "Sampel " + c]), [fb.id, "Field blank"], ...(holdAH ? [[ah.id, "Air hujan"]] : []), ["(umum)", "Umum"]].map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("")}</select></div>
       <div><label>Kejadian</label><select id="insJenis">${opts(OPS.insiden, "", false)}</select></div>
     </div>
     <label style="margin-top:8px">Tindakan</label><input id="insTindakan" placeholder="mis. diganti botol cadangan">
@@ -368,14 +381,14 @@ function renderEvent() {
       <div><label>Koordinator</label>${personSelect(`ev:${e.code}:koordinator`, e.koordinator)}</div>
       <div><label>Status event</label><select data-bind="ev:${e.code}:status">${opts(OPS.statusEvent, e.status, false)}</select></div>
     </div>
+    ${S.ah[e.code + "-AH"] && rain(S.ah[e.code + "-AH"]).mm != null ? `<p style="margin-top:8px">🌧 ${rainText(S.ah[e.code + "-AH"])}</p>` : ""}
     <label style="margin-top:8px">Catatan event</label><textarea data-bind="ev:${e.code}:catatan">${esc(e.catatan)}</textarea>
-    <p class="muted">Jenis FT-LLT/FT-LLR membuat lokasi tersebut lanjut ke T30, T40, T55, T70. Data event sebaiknya diisi koordinator; isian kosong dari HP lain tidak menimpa isian koordinator.</p>
   </div>`;
   h += `<div class="card"><h2>Status lokasi (HP ini)</h2><table><tr><th>Lokasi</th><th>Runoff</th><th class="n">Botol</th><th>FB</th></tr>${lokList().map((l) => {
     const L = S.lokasi[lokKey(e.code, l)], fb = S.fb[`${e.code}-FB-${l}`], list = ivList(e.code, l);
     const done = L ? list.filter((c) => L.intervals[c] && L.intervals[c].aktual).length : 0;
     return `<tr><td><b>${l}</b></td><td>${L && L.runoffMulai ? fmtHM(L.runoffMulai) : "–"}</td><td class="n">${done}/${list.length}</td><td>${fb && fb.jam ? "✔" : "–"}</td></tr>`;
-  }).join("")}</table><p class="muted">Status gabungan ketiga lokasi dipantau di Google Sheets / halaman pantau.</p></div>`;
+  }).join("")}</table></div>`;
   return h;
 }
 
@@ -393,7 +406,6 @@ function renderTraffic() {
   return `<div class="card"><h2>Hitung dari video ${e.code}</h2>
     <div class="chips">${lokList().map((l) => `<button data-act="tr-lok" data-lok="${l}" class="${l === trLok ? "on" : ""}">${l}</button>`).join("")}</div>
     ${isKontrol(trLok) ? `<p class="muted">Kontrol: panduan tidak mewajibkan hitung penuh. Pakai bila ingin mencatat kendaraan yang sempat lewat.</p>` : ""}
-    <p class="muted">Putar video <span class="code">${isKontrol(trLok) ? "rekaman kontrol (bila ada)" : videoName(e.code, trLok)}</span>. Pilih segmen 5 menit, lalu ketuk sesuai kendaraan yang lewat.</p>
     <div class="chips">${T.segs.map((s) => `<button data-act="tr-seg" data-seg="${s}" class="${s === trSeg ? "on" : ""}">${s} mnt</button>`).join("")}<button data-act="tr-addseg">+ segmen</button></div>
     <div class="tally">${OPS.kend.map((k) => `<button class="t-${k}" data-act="tally" data-k="${k}"><small>${KEND_NAMA[k]}</small>${k}<span>${cur[k]}</span></button>`).join("")}</div>
     <div class="btnrow" style="margin-top:10px"><button data-act="tr-undo">↶ Urungkan</button></div>
@@ -405,13 +417,7 @@ function renderTraffic() {
     <tr><td>Komposisi</td>${OPS.kend.map((k) => `<td class="n">${grand ? fmtN((100 * totAll[k]) / grand, 1) + "%" : ""}</td>`).join("")}<td></td></tr></table>
     <p><b>Kendaraan/jam (0–20 mnt):</b> ${tot20 * 3} <span class="muted">(${tot20} × 3)</span></p>
   </div>
-  <div class="card"><h2>Kecepatan</h2>
-    <div class="grid"><div><label>Jarak 2 titik referensi (m)</label><input inputmode="decimal" data-bind="tr:${T.id}:jarak" value="${esc(T.jarak)}"></div>
-      <div><label>Jenis kendaraan</label><select id="spKend">${opts(OPS.kend, "LV", false)}</select></div></div>
-    <button class="big ${swSpeed ? "bad" : "pri"}" style="margin-top:10px" data-act="speed">${swSpeed ? "■ Kendaraan sampai titik 2" : "▶ Kendaraan di titik 1"}</button>
-    <p class="muted">${sp.length ? `n = ${sp.length} · rata-rata ${fmtN(sp.reduce((a, b) => a + b, 0) / sp.length, 1)} · min ${fmtN(Math.min(...sp), 1)} · maks ${fmtN(Math.max(...sp), 1)} km/jam` : "Belum ada data kecepatan. LLT: 20–30 kendaraan; LLR: sebanyak yang ada."}</p>
-    ${T.speeds.length ? `<table><tr><th>#</th><th>Jenis</th><th class="n">Detik</th><th class="n">km/jam</th><th></th></tr>${T.speeds.map((x, i) => `<tr><td>${i + 1}</td><td>${x.k}</td><td class="n">${fmtN(x.det, 2)}</td><td class="n">${fmtN(x.kmh, 1)}</td><td><button class="sm" data-act="del-speed" data-id="${x.id}">✕</button></td></tr>`).join("")}</table>` : ""}
-  </div>`;
+`;
 }
 
 /* ================= Tab: Data ================= */
@@ -432,7 +438,7 @@ function renderData() {
     </table><button class="pri" style="margin-top:8px;width:100%" data-act="sync-now" ${st.running ? "disabled" : ""}>${st.running ? "Mengirim…" : "Kirim sekarang"}</button>`
     : `<p class="muted">Belum tersambung. Isi alamat server dan PIN di tab Setelan.</p>`}
   </div>
-  <div class="card"><h2>Ekspor tabel (CSV)</h2><p class="muted">Pemisah titik koma dan koma desimal untuk Excel berbahasa Indonesia. Kolom kode sampel menjadi penghubung ke data lab.</p>
+  <div class="card"><h2>Ekspor tabel (CSV)</h2>
     <table><tr><th>Tabel</th><th class="n">Baris</th><th></th></tr>${Object.keys(T).map((k) => `<tr><td>${k}</td><td class="n">${T[k].length - 1}</td><td><button class="sm" data-act="csv" data-t="${k}">Unduh</button></td></tr>`).join("")}</table></div>
   <div class="card"><h2>Cadangan</h2>
     <p class="muted">Ekspor JSON untuk cadangan atau menggabungkan data HP lain secara manual (foto tidak ikut).</p>
@@ -455,8 +461,8 @@ function renderSetelan() {
   <div class="card"><h2>Lain-lain</h2>
     <div class="grid">
       <div><label>Lokasi collector air hujan</label><select data-bind="set:ahLok">${opts(lokList(), s.ahLok, false)}</select></div>
-      <div><label>Jarak 2 titik referensi kecepatan (m)</label><input inputmode="decimal" data-bind="set:jarakDefault" value="${esc(s.jarakDefault || 20)}"></div>
-    </div></div>
+    </div>
+    ${s.project ? "" : `<label class="chk" style="margin-top:8px"><input type="checkbox" data-bind="set:tampilVideo" ${s.tampilVideo !== false ? "checked" : ""}>Tampilkan kartu video traffic</label>`}</div>
   <div class="card"><h2>Peringatan interval</h2>
     <label class="chk"><input type="checkbox" data-bind="set:bunyi" ${s.bunyi ? "checked" : ""}>Bunyi beep (30 detik sebelum dan saat target)</label>
     <label class="chk"><input type="checkbox" data-bind="set:getar" ${s.getar ? "checked" : ""}>Getar (Android)</label>
@@ -497,6 +503,22 @@ function renderOnboard() {
   return h;
 }
 let lokEdit = null;
+function showLog() {
+  const st = Sync.status, on = Sync.enabled();
+  const probs = S.foto.filter((f) => !f.remote && f.status !== "COMPLETE" && f.status !== "LOCAL_ONLY");
+  const dataTxt = !on ? "Tidak tersambung ke server (mode lokal atau belum masuk proyek)." : !navigator.onLine ? `Offline. ${st.pendingData} data menunggu sinyal.` : st.lastError ? "Gangguan: " + st.lastError : st.pendingData ? `${st.pendingData} data menunggu dikirim.` : "Semua data terkirim.";
+  const fotoTxt = !on ? "Foto tersimpan di HP." : S.settings.project && !S.settings.project.izin_foto ? "Upload foto dimatikan host; foto disimpan di HP." : st.failedFoto ? `${st.failedFoto} foto perlu dicek.` : st.pendingFoto ? `${st.pendingFoto} foto menunggu dikirim.` : "Semua foto terkirim.";
+  let box = $("#logModal");
+  if (!box) { box = document.createElement("div"); box.id = "logModal"; document.body.appendChild(box); }
+  box.innerHTML = `<div class="sheet"><h2>Status kiriman</h2>
+    <p><b>Data</b> · ${esc(dataTxt)}</p><p><b>Foto</b> · ${esc(fotoTxt)}</p>
+    ${!Store.status.ok ? `<p style="color:var(--bad)"><b>Penyimpanan HP</b> · ${esc(Store.status.lastError)}</p>` : ""}
+    <p class="muted">Terakhir berhasil: ${ago(st.lastOk)}</p>
+    ${probs.length ? `<h3>Foto bermasalah / menunggu</h3><table>${probs.map((f) => `<tr><td>${esc(f.jenis)} · ${fmtHM(f.jam)}<div class="muted" style="font-size:12px">${esc(FOTO_STATUS[f.status] || f.status)}${f.lastError ? " — " + esc(f.lastError) : ""}</div></td><td>${f.status === "NEEDS_ATTENTION" ? `<button class="sm" data-act="retry-foto" data-id="${f.id}">Coba lagi</button>` : ""}</td></tr>`).join("")}</table>` : ""}
+    <h3>Log</h3><div class="logl">${st.log.length ? st.log.map((x) => `<div class="${x.level}"><span>${fmtT(x.t)}</span> ${esc(x.msg)}</div>`).join("") : `<p class="muted">Belum ada aktivitas.</p>`}</div>
+    <div class="btnrow" style="margin-top:10px">${on ? `<button class="pri" data-act="sync-now">Kirim sekarang</button>` : ""}<button data-act="close-log">Tutup</button></div></div>`;
+  box.hidden = false;
+}
 function renderTimCard() {
   const p = S.settings.project, proj = (p && p.tim) || [], all = teamNames();
   return `<div class="card"><h2>Tim</h2>
@@ -526,6 +548,7 @@ function renderProjectCard() {
     h += `<div class="card"><h2>Panel host</h2>
       ${p.spreadsheetUrl ? `<div class="btnrow"><a class="btnlink" href="${esc(p.spreadsheetUrl)}" target="_blank" rel="noopener">📊 Spreadsheet data</a><a class="btnlink" href="${esc(p.folderUrl)}" target="_blank" rel="noopener">📁 Folder proyek</a></div>` : ""}
       <label class="chk" style="margin-top:8px"><input type="checkbox" id="hFoto" ${p.izin_foto ? "checked" : ""}>Izinkan upload foto lewat aplikasi</label>
+      <label class="chk"><input type="checkbox" id="hTampilVideo" ${p.tampil_video !== false ? "checked" : ""}>Tampilkan kartu video traffic</label>
       <label class="chk"><input type="checkbox" id="hVideo" ${p.izin_video ? "checked" : ""}>Izinkan upload video lewat aplikasi</label>
       <label style="margin-top:6px">Batas ukuran video</label><select id="hMax">${[500, 1024, 2048, 4096].map((v) => `<option value="${v}" ${+p.video_max_mb === v ? "selected" : ""}>${v >= 1024 ? v / 1024 + " GB" : v + " MB"}</option>`).join("")}</select>
       <label style="margin-top:6px">Link folder upload video dari dosen (opsional)</label><input id="hLink" value="${esc(p.link_video_luar)}" placeholder="https://drive.google.com/…">
@@ -544,13 +567,49 @@ function videoUploadBox(ev, lok) {
 }
 
 /* ================= Render ================= */
+/* ================= Tab: Pantau (host) ================= */
+const dash = { data: null, loading: false, err: "", auto: true, timer: null };
+async function loadDash() {
+  if (dash.loading || !Sync.enabled()) return;
+  dash.loading = true; dash.err = ""; if (tab === "pantau") render();
+  try { dash.data = await Sync.call({ action: "dashboard" }); } catch (x) { dash.err = x.message; }
+  dash.loading = false; if (tab === "pantau") render();
+}
+function renderPantau() {
+  clearTimeout(dash.timer);
+  if (!dash.data && !dash.loading && !dash.err) setTimeout(loadDash, 0);
+  if (dash.auto) dash.timer = setTimeout(() => { if (tab === "pantau" && !document.activeElement.matches("input,textarea,select")) loadDash(); }, 60000);
+  const d = dash.data;
+  let h = `<div class="card"><h2>Pantau proyek</h2>
+    <p class="muted">Data gabungan semua HP yang sudah terkirim ke server.${d ? " Diperbarui " + esc(d.generated) + "." : ""}</p>
+    <div class="btnrow"><button class="pri" data-act="dash-refresh" ${dash.loading ? "disabled" : ""}>${dash.loading ? "Memuat…" : "⟳ Muat ulang"}</button>
+    <label class="chk" style="flex:2"><input type="checkbox" id="dashAuto" ${dash.auto ? "checked" : ""}>Otomatis tiap 1 menit</label></div>
+    ${dash.err ? `<p style="color:var(--bad)">${esc(dash.err)}</p>` : ""}</div>`;
+  if (d && !d.events.length) h += `<div class="card empty">Belum ada data dari tim.</div>`;
+  (d ? d.events : []).forEach((e) => {
+    h += `<div class="card"><h2>${esc(e.code)} <span class="pill">${esc(e.jenis || "–")}</span> <span class="pill ${e.status === "Lengkap" ? "ok" : e.status === "Batal" ? "bad" : ""}">${esc(e.status || "–")}</span></h2>
+      <p class="muted">${esc(e.tanggal || "")}${e.hujanMulai ? " · hujan " + esc(String(e.hujanMulai).slice(0, 5)) + (e.hujanBerhenti ? "–" + esc(String(e.hujanBerhenti).slice(0, 5)) : "") : ""}${e.curah !== undefined && e.curah !== "" ? " · curah " + esc(e.curah) + " mm" : ""}${e.insiden ? ` · <span style="color:var(--warn)">${e.insiden} insiden</span>` : ""}</p>
+      <table><tr><th>Lokasi</th><th>Runoff</th><th class="n">Botol</th><th>FB</th><th class="n">Foto</th><th>Terakhir</th></tr>
+      ${e.lokasi.map((l) => `<tr><td><b>${esc(l.lok)}</b>${l.petugas ? `<div class="muted" style="font-size:12px">${esc(l.petugas)}</div>` : ""}</td>
+        <td>${l.runoff ? esc(String(l.runoff).slice(0, 5)) + (l.berhenti ? "–" + esc(String(l.berhenti).slice(0, 5)) : "") : "–"}</td>
+        <td class="n"><span class="pill ${l.total && l.botol === l.total ? "ok" : l.botol ? "warn" : ""}">${l.botol}/${l.total}</span></td>
+        <td>${l.fb ? "✔" : "–"}</td><td class="n">${l.foto || 0}</td><td class="muted" style="font-size:12px">${esc(String(l.update || "").slice(11, 16))}</td></tr>`).join("")}</table></div>`;
+  });
+  return h;
+}
+function cardKey(h2) { return tab + ":" + ((h2.childNodes[0] && h2.childNodes[0].textContent) || h2.textContent).replace(/E\d+|·/g, "").trim(); }
+function applyCollapse() {
+  const c = S.settings.collapsed || {};
+  document.querySelectorAll("#app .card > h2:first-child").forEach((h2) => { h2.parentElement.classList.add("foldable"); h2.parentElement.classList.toggle("collapsed", !!c[cardKey(h2)]); });
+}
 function needsOnboard() { return !S.settings.project && !S.settings.localMode; }
 function render() {
   renderHeader();
-  const map = { lapangan: renderLapangan, event: renderEvent, traffic: renderTraffic, data: renderData, setelan: renderSetelan };
+  const map = { lapangan: renderLapangan, event: renderEvent, traffic: renderTraffic, data: renderData, setelan: renderSetelan, pantau: renderPantau };
   if (needsOnboard()) { $("#app").innerHTML = renderOnboard(); $("#timerbar").style.display = "none"; return; }
   $("#app").innerHTML = map[tab]();
   if (tab === "lapangan") loadThumbs();
+  applyCollapse();
   tick();
 }
 async function loadThumbs() {
@@ -594,6 +653,7 @@ document.addEventListener("change", (ev) => {
     if (!lokEdit) lokEdit = JSON.parse(JSON.stringify(lokDefs()));
     const x = lokEdit[+el.dataset.lokI]; x[el.dataset.lokF] = el.type === "checkbox" ? el.checked : el.value.trim(); render(); return;
   }
+  if (el.id === "dashAuto") { dash.auto = el.checked; render(); return; }
   if (el.id === "selEvent") { S.settings.cur.ev = el.value; save(); render(); }
   if (el.id === "selLok") { S.settings.cur.lok = el.value; save(); render(); }
 });
@@ -601,6 +661,10 @@ document.addEventListener("input", (ev) => {
   const el = ev.target, b = el.dataset.bind;
   if (!b || el.type === "checkbox" || el.tagName === "SELECT") return;
   applyBind(el, b);
+  if (/^ah:[^:]+:(volume|diam|alat)$/.test(b)) {
+    const a = S.ah[b.split(":")[1]], x = $("#ahCalc"); if (x) x.innerHTML = rainText(a);
+    if (b.endsWith(":diam")) S.settings.diamHujan = a.diam; if (b.endsWith(":alat")) S.settings.alatHujan = a.alat;
+  }
   const m = b.match(/^iv:([^:]+):([^:]+):(V|t)$/);
   if (m) { const x = S.lokasi[m[1]].intervals[m[2]], q = num(x.V) && num(x.t) ? num(x.V) / num(x.t) : null, out = $("#q-" + m[2]); if (out) out.value = q != null ? fmtN(q, 4) : ""; }
 });
@@ -611,6 +675,13 @@ function download(name, data, type = "text/csv;charset=utf-8") { const a = docum
 function exportObj() { return { app: "log-sampling-mp", version: 2, device: S.settings.device, exportedAt: nowIso(), events: S.events, lokasi: S.lokasi, fb: S.fb, ah: S.ah, insiden: S.insiden, foto: S.foto.map((f) => Object.assign({}, f)), traffic: S.traffic }; }
 document.addEventListener("click", async (ev) => {
   unlockAudio();
+  if (ev.target.id === "logModal") { ev.target.hidden = true; return; }
+  const fh = ev.target.closest("#app .card.foldable > h2");
+  if (fh && !ev.target.closest("button,a,input,select")) {
+    const k = cardKey(fh); S.settings.collapsed = S.settings.collapsed || {};
+    if (fh.parentElement.classList.toggle("collapsed")) S.settings.collapsed[k] = true; else delete S.settings.collapsed[k];
+    Store.save(S); return;
+  }
   const nb = ev.target.closest("nav button");
   if (nb) { tab = nb.dataset.tab; render(); window.scrollTo(0, 0); return; }
   const el = ev.target.closest("[data-act]"); if (!el || el.tagName === "INPUT") return;
@@ -720,6 +791,9 @@ document.addEventListener("click", async (ev) => {
       try { await navigator.clipboard.writeText(link); toast("Link undangan disalin. Bagikan PIN tim secara terpisah."); } catch (x) { prompt("Salin link ini:", link); }
       break;
     }
+    case "dash-refresh": loadDash(); break;
+    case "show-log": showLog(); break;
+    case "close-log": $("#logModal").hidden = true; break;
     case "ob-mode": obMode = el.dataset.m; render(); break;
     case "add-name": { const n = $("#newName").value.trim(); if (!n) break; await addName(n); render(); break; }
     case "del-name": {
@@ -785,7 +859,7 @@ document.addEventListener("click", async (ev) => {
       S.settings.project = null; S.settings.pin = ""; S.settings.localMode = false; save(); render(); break;
     }
     case "host-save": {
-      const changes = { izin_foto: $("#hFoto").checked, izin_video: $("#hVideo").checked, video_max_mb: +$("#hMax").value, link_video_luar: $("#hLink").value.trim() };
+      const changes = { tampil_video: $("#hTampilVideo").checked, izin_foto: $("#hFoto").checked, izin_video: $("#hVideo").checked, video_max_mb: +$("#hMax").value, link_video_luar: $("#hLink").value.trim() };
       const np = $("#hPin").value; if (np) changes.pin_tim_baru = np;
       el.disabled = true;
       try { await Sync.updateConfig(changes); toast(np ? "Tersimpan. Beritahu tim PIN yang baru." : "Pengaturan proyek tersimpan"); render(); }
@@ -901,7 +975,7 @@ function updAH() {
   applySetupHash();
   window.addEventListener("hashchange", () => { if (applySetupHash()) render(); });
   Store.onSaved = () => renderHeader();
-  Sync.init(S, records, () => { renderHeader(); if (tab === "data" && !document.activeElement.matches("input,textarea,select")) render(); });
+  Sync.init(S, records, () => { renderHeader(); if ($("#logModal") && !$("#logModal").hidden) showLog(); if (tab === "data" && !document.activeElement.matches("input,textarea,select")) render(); });
   render();
   Store.save(S);
   if (Store.status.migrated) toast("Data v0.1 dipindahkan ke penyimpanan baru");

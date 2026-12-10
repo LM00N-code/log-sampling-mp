@@ -11,7 +11,7 @@
 
 var VERSION = 3;
 var CONFIG_HEADER = ['id', 'nama', 'folder_id', 'spreadsheet_id', 'foto_folder_id', 'video_folder_id', 'salt', 'pin_tim_hash', 'pin_host_hash',
-  'izin_foto', 'izin_video', 'video_max_mb', 'link_video_luar', 'aktif', 'dibuat', 'perangkat_pembuat', 'catatan', 'lokasi_json', 'tim_json'];
+  'izin_foto', 'izin_video', 'video_max_mb', 'link_video_luar', 'aktif', 'dibuat', 'perangkat_pembuat', 'catatan', 'lokasi_json', 'tim_json', 'opsi_json'];
 var LOK_RE = /^[A-Z0-9]{1,8}$/;
 var META = ['kunci', 'diperbarui_lokal', 'diterima_server', 'perangkat', 'dihapus'];
 var ID_RE = /^[A-Z0-9][A-Z0-9-]{2,23}$/;
@@ -59,6 +59,7 @@ function doPost(e) {
           case 'photo': out = a.p.izin_foto === 'ya' ? photo_(a.p, req) : { ok: false, error: 'PHOTO_DISABLED' }; break;
           case 'initVideo': out = a.p.izin_video === 'ya' ? initVideo_(a.p, req) : { ok: false, error: 'VIDEO_DISABLED' }; break;
           case 'finalizeVideo': out = finalizeVideo_(a.p, req); break;
+          case 'dashboard': out = a.role === 'host' ? dashboard_(a.p) : { ok: false, error: 'HOST_ONLY' }; break;
           default: out = { ok: false, error: 'UNKNOWN_ACTION' };
         }
     }
@@ -108,7 +109,7 @@ function createProject_(req) {
     var salt = Utilities.getUuid();
     var p = { id: id, nama: nama, folder_id: fid, spreadsheet_id: ss.getId(), foto_folder_id: foto.getId(), video_folder_id: video.getId(), salt: salt,
       pin_tim_hash: hash_(salt, req.pinTim), pin_host_hash: hash_(salt, req.pinHost), izin_foto: 'ya', izin_video: 'tidak', video_max_mb: 1024,
-      link_video_luar: '', aktif: 'ya', dibuat: new Date(), perangkat_pembuat: dev, catatan: '', lokasi_json: '', tim_json: '' };
+      link_video_luar: '', aktif: 'ya', dibuat: new Date(), perangkat_pembuat: dev, catatan: '', lokasi_json: '', tim_json: '', opsi_json: '' };
     sh.appendRow(CONFIG_HEADER.map(function (h) { return p[h]; }));
     return { ok: true, role: 'host', project: publicProject_(p, 'host') };
   } finally { lock.releaseLock(); }
@@ -147,6 +148,7 @@ function updateConfig_(p, c) {
       for (var i = 0; i < L.length; i++) { if (!LOK_RE.test(L[i].kode) || seen[L[i].kode]) return { ok: false, error: 'BAD_LOKASI' }; seen[L[i].kode] = 1; }
       cur.lokasi_json = JSON.stringify(L);
     }
+    if ('tampil_video' in c) { var o = parse_(cur.opsi_json) || {}; o.tampil_video = !!c.tampil_video; cur.opsi_json = JSON.stringify(o); }
     if ('tim' in c) {
       var T = Array.isArray(c.tim) ? c.tim.map(function (x) { return String(x || '').trim().slice(0, 40); }).filter(String) : null;
       if (!T || T.length > 60) return { ok: false, error: 'BAD_TIM' };
@@ -164,7 +166,7 @@ function updateConfig_(p, c) {
 
 function publicProject_(p, role) {
   var o = { id: p.id, nama: p.nama, izin_foto: p.izin_foto === 'ya', izin_video: p.izin_video === 'ya', video_max_mb: Number(p.video_max_mb) || 1024, link_video_luar: p.link_video_luar || '',
-    lokasi: parse_(p.lokasi_json), tim: parse_(p.tim_json) || [] };
+    lokasi: parse_(p.lokasi_json), tim: parse_(p.tim_json) || [], tampil_video: (parse_(p.opsi_json) || {}).tampil_video !== false };
   if (role === 'host') { o.spreadsheetUrl = 'https://docs.google.com/spreadsheets/d/' + p.spreadsheet_id; o.folderUrl = 'https://drive.google.com/drive/folders/' + p.folder_id; }
   return o;
 }
@@ -259,6 +261,34 @@ function finalizeVideo_(p, req) {
     sh.appendRow([id, new Date(), device_(req), clean_(req.eventId), clean_(req.lokasi), f.name, Number(f.size), f.id, f.webViewLink]);
     return { ok: true, duplicate: false, link: f.webViewLink };
   } finally { lock.releaseLock(); }
+}
+
+/* ================= Pantau (host) ================= */
+function dashboard_(p) {
+  var ss = SpreadsheetApp.openById(p.spreadsheet_id), tz = Session.getScriptTimeZone();
+  function rows(name) {
+    var sh = ss.getSheetByName(name); if (!sh || sh.getLastRow() < 2) return [];
+    var v = sh.getDataRange().getValues(), h = v.shift().map(String);
+    return v.map(function (r) { var o = {}; h.forEach(function (k, i) { o[k] = fmt_(r[i], tz); }); return o; }).filter(function (o) { return o.dihapus !== 'ya'; });
+  }
+  var ev = rows('EVENT'), lok = rows('LOKASI'), iv = rows('INTERVAL'), fb = rows('FIELD_BLANK'), ah = rows('AIR_HUJAN'), ins = rows('INSIDEN'), foto = rows('FOTO'), vid = rows('VIDEO');
+  var map = {};
+  function E(code) { return map[code] || (map[code] = { code: code, lokasi: {}, insiden: 0 }); }
+  function Lk(code, l) { var e = E(code); return e.lokasi[l] || (e.lokasi[l] = { lok: l, botol: 0, total: 0, foto: 0, fb: '', runoff: '', berhenti: '', petugas: '', update: '', video: '' }); }
+  ev.forEach(function (r) { var e = E(r.kode_event || r.kunci); e.jenis = r.jenis; e.tanggal = r.tanggal; e.hujanMulai = r.jam_hujan_mulai; e.hujanBerhenti = r.jam_hujan_berhenti; e.status = r.status; e.kondisi = r.kondisi_hujan; e.update = r.diterima_server; });
+  lok.forEach(function (r) { var x = Lk(r.kode_event, r.lokasi); x.runoff = r.jam_runoff_mulai; x.berhenti = r.jam_runoff_berhenti; x.petugas = [r.petugas_sampel, r.petugas_data].filter(String).join(' / '); x.update = r.diterima_server; x.perangkat = r.perangkat; x.statusVideo = r.status_video; });
+  iv.forEach(function (r) { var x = Lk(r.kode_event, r.lokasi); x.total++; if (r.jam_aktual) x.botol++; if (r.diterima_server > x.update) x.update = r.diterima_server; });
+  fb.forEach(function (r) { Lk(r.kode_event, r.lokasi).fb = r.jam_dibuat || 'ya'; });
+  foto.forEach(function (r) { Lk(r.kode_event, r.lokasi).foto++; });
+  vid.forEach(function (r) { Lk(r.kode_event, r.lokasi).video = r.link; });
+  ah.forEach(function (r) { var e = E(r.kode_event); e.curah = r.curah_hujan_mm; e.intensitas = r.intensitas_mm_jam; e.ahVolume = r.volume_aktual_mL; });
+  ins.forEach(function (r) { E(r.kode_event).insiden++; });
+  var out = Object.keys(map).sort().reverse().map(function (k) { var e = map[k]; e.lokasi = Object.keys(e.lokasi).sort().map(function (l) { return e.lokasi[l]; }); return e; });
+  return { ok: true, events: out, generated: Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm:ss') };
+}
+function fmt_(v, tz) {
+  if (v instanceof Date) return v.getFullYear() < 1901 ? Utilities.formatDate(v, tz, 'HH:mm:ss') : Utilities.formatDate(v, tz, 'yyyy-MM-dd HH:mm:ss');
+  return v === null || v === undefined ? '' : v;
 }
 
 /* ================= Helper ================= */

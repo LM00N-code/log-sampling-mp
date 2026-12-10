@@ -5,7 +5,8 @@
 "use strict";
 const Sync = (() => {
   const BATCH = 40, DELETABLE = ["insiden", "kecepatan"];
-  const st = { running: false, lastOk: null, lastError: "", pendingData: 0, pendingFoto: 0, failedFoto: 0 };
+  const st = { running: false, lastOk: null, lastError: "", pendingData: 0, pendingFoto: 0, failedFoto: 0, log: [] };
+  function log(level, msg) { st.log.unshift({ t: new Date().toISOString(), level, msg }); st.log.length = Math.min(st.log.length, 60); }
   let timer = null, S = null, getRecords = null, onChange = null, lastCfg = 0;
 
   function init(state, recordsFn, changeFn) {
@@ -79,14 +80,15 @@ const Sync = (() => {
         const okKeys = new Set((j.acks || []).filter((a) => a.ok).map((a) => a.key));
         batch.forEach((r) => { if (okKeys.has(r._k)) S.sync.sent[r._k] = r._json; });
         const bad = (j.acks || []).filter((a) => !a.ok);
-        if (bad.length) { st.lastError = "Sebagian data ditolak: " + bad[0].key + " (" + bad[0].error + ")"; break; }
+        if (okKeys.size) log("ok", okKeys.size + " data terkirim");
+        if (bad.length) { st.lastError = "Sebagian data ditolak: " + bad[0].key + " (" + bad[0].error + ")"; log("err", st.lastError); break; }
         App.persist();
         pend = pend.slice(BATCH);
       }
       await photos();
       st.lastOk = new Date().toISOString();
     } catch (e) {
-      st.lastError = e.message || String(e);
+      st.lastError = e.message || String(e); log("err", st.lastError);
     } finally {
       st.running = false; count(); App.persist(); onChange && onChange();
     }
@@ -104,11 +106,11 @@ const Sync = (() => {
       try {
         f.status = "UPLOADING"; onChange && onChange();
         const j = await call({ action: "photo", mediaId: f.id.length >= 8 ? f.id : (f.id + "00000000").slice(0, 8), fileName: f.nama, mimeType: blob.type || "image/jpeg", eventId: f.ev, lokasi: f.lok, jenis: f.jenis, jam: f.jam, lat: f.lat, lon: f.lon, base64: await b64(blob) });
-        f.status = "COMPLETE"; f.fileId = j.fileId; f.link = j.link; f.lastError = ""; f.attempts = 0;
+        f.status = "COMPLETE"; f.fileId = j.fileId; f.link = j.link; f.lastError = ""; f.attempts = 0; log("ok", "Foto terkirim: " + f.nama);
       } catch (e) {
         if (e.code === "BAD_LOGIN" || e.code === "LOCKED") { f.status = "RETRY_WAIT"; throw e; }
         if (e.code === "PHOTO_DISABLED") { f.status = "LOCAL_ONLY"; if (S.settings.project) S.settings.project.izin_foto = false; App.persist(); return; }
-        f.attempts = (f.attempts || 0) + 1; f.lastError = e.message;
+        f.attempts = (f.attempts || 0) + 1; f.lastError = e.message; log("warn", "Foto gagal (" + f.attempts + "×): " + f.nama + " — " + e.message);
         f.status = f.attempts >= 8 ? "NEEDS_ATTENTION" : "RETRY_WAIT";
         f.nextTry = Date.now() + Math.min(600000, 10000 * 2 ** f.attempts);
       }
@@ -132,5 +134,5 @@ const Sync = (() => {
   function retryPhoto(id) { const f = S.foto.find((x) => x.id === id); if (f) { f.status = "QUEUED"; f.attempts = 0; f.nextTry = 0; f.lastError = ""; App.persist(); schedule(0); } }
   function forget(prefixTest) { Object.keys(S.sync.sent).forEach((k) => { if (prefixTest(k)) delete S.sync.sent[k]; }); }
 
-  return { init, setState, schedule, run, test, login, create, updateConfig, refresh, call, endpoint, retryPhoto, forget, status: st, count, enabled };
+  return { log, init, setState, schedule, run, test, login, create, updateConfig, refresh, call, endpoint, retryPhoto, forget, status: st, count, enabled };
 })();
