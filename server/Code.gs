@@ -1,45 +1,66 @@
 /**
- * Server — Log Sampling Mikroplastik (v0.2)
- * Menerima data lapangan (upsert per kunci ke Google Sheets) dan foto (ke Google Drive).
- * Video TIDAK lewat server ini.
+ * Server Lapangan (v0.3) — satu server untuk banyak proyek.
  *
- * Script Properties: PIN, SPREADSHEET_ID, FOLDER_ID. Jalankan setup() sekali.
+ * - Proyek dibuat host dengan menempel link folder Google Drive (akun server harus bisa menulis ke folder itu).
+ * - Akses: ID proyek + PIN. PIN host = pengaturan proyek; PIN tim = isi data.
+ * - Data -> spreadsheet proyek (upsert per kunci). Foto -> folder Foto. Video (opsional, diizinkan host) ->
+ *   upload langsung dari browser ke Drive (resumable, sesi dibuat di sini dengan header Origin).
+ *
+ * Script Properties: CONFIG_ID (dibuat setup), MAX_PROJECTS (opsional, default 30).
  */
 
-var TABLES = ['event', 'lokasi', 'interval', 'field_blank', 'air_hujan', 'insiden', 'traffic_5menit', 'kecepatan'];
+var VERSION = 3;
+var CONFIG_HEADER = ['id', 'nama', 'folder_id', 'spreadsheet_id', 'foto_folder_id', 'video_folder_id', 'salt', 'pin_tim_hash', 'pin_host_hash',
+  'izin_foto', 'izin_video', 'video_max_mb', 'link_video_luar', 'aktif', 'dibuat', 'perangkat_pembuat', 'catatan'];
 var META = ['kunci', 'diperbarui_lokal', 'diterima_server', 'perangkat', 'dihapus'];
+var ID_RE = /^[A-Z0-9][A-Z0-9-]{2,23}$/;
+var TABLE_RE = /^[a-z0-9_]{1,40}$/;
 var MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 var PHOTO_MIME = /^image\/(jpeg|png|webp|heic|heif)$/;
-var PIN_MAX_FAIL = 5, PIN_BLOCK_SEC = 15 * 60;
+var VIDEO_MIME = /^video\//;
+var FAIL_MAX = 5, FAIL_BLOCK_SEC = 15 * 60;
 var MAX_BATCH = 50;
+var ORIGINS = /^(https:\/\/[a-z0-9-]+\.github\.io|https?:\/\/localhost(:\d+)?)$/i;
 
+/* ================= Setup ================= */
 function setup() {
   var p = PropertiesService.getScriptProperties();
-  if (!p.getProperty('SPREADSHEET_ID')) p.setProperty('SPREADSHEET_ID', SpreadsheetApp.create('Data Sampling MP').getId());
-  if (!p.getProperty('FOLDER_ID')) p.setProperty('FOLDER_ID', DriveApp.createFolder('Foto Sampling MP').getId());
-  if (!p.getProperty('PIN')) p.setProperty('PIN', 'GANTI-PIN-INI');
-  sheet_('FOTO', ['mediaId', 'diterima_server', 'perangkat', 'kode_event', 'lokasi', 'jenis', 'jam_foto', 'lintang', 'bujur', 'nama_file', 'ukuran_byte', 'drive_file_id', 'link']);
-  var ss = SpreadsheetApp.openById(p.getProperty('SPREADSHEET_ID')), s1 = ss.getSheetByName('Sheet1');
-  if (s1 && ss.getSheets().length > 1) ss.deleteSheet(s1);
-  Logger.log('Spreadsheet: https://docs.google.com/spreadsheets/d/' + p.getProperty('SPREADSHEET_ID'));
-  Logger.log('Folder foto: https://drive.google.com/drive/folders/' + p.getProperty('FOLDER_ID'));
-  Logger.log('PIN sekarang: ' + p.getProperty('PIN') + ' (ganti di Project Settings > Script Properties)');
+  if (!p.getProperty('CONFIG_ID')) {
+    var ss = SpreadsheetApp.create('Server Lapangan - Konfigurasi');
+    var sh = ss.getSheets()[0];
+    sh.setName('PROYEK'); sh.appendRow(CONFIG_HEADER); sh.setFrozenRows(1);
+    p.setProperty('CONFIG_ID', ss.getId());
+  }
+  if (!p.getProperty('MAX_PROJECTS')) p.setProperty('MAX_PROJECTS', '30');
+  UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=user', { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } });
+  Logger.log('Konfigurasi: https://docs.google.com/spreadsheets/d/' + p.getProperty('CONFIG_ID'));
+  Logger.log('Email server (untuk dibagikan folder): ' + Session.getEffectiveUser().getEmail());
 }
 
-function doGet() { return json_({ ok: true, service: 'log-sampling-mp', version: 2, time: new Date().toISOString() }); }
+/* ================= HTTP ================= */
+function doGet() { return json_({ ok: true, service: 'server-lapangan', version: VERSION }); }
 
 function doPost(e) {
   var t0 = Date.now(), req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'BAD_JSON' }); }
   try {
-    if (req.action === 'ping') return json_({ ok: true, action: 'ping', version: 2, time: new Date().toISOString() });
-    var auth = checkPin_(req);
-    if (!auth.ok) return json_(auth);
     var out;
-    if (req.action === 'auth') out = { ok: true };
-    else if (req.action === 'sync') out = sync_(req);
-    else if (req.action === 'photo') out = photo_(req);
-    else out = { ok: false, error: 'UNKNOWN_ACTION' };
+    switch (req.action) {
+      case 'ping': out = { ok: true, version: VERSION }; break;
+      case 'createProject': out = createProject_(req); break;
+      default:
+        var a = auth_(req);
+        if (!a.ok) { out = a; break; }
+        switch (req.action) {
+          case 'auth': out = { ok: true, role: a.role, project: publicProject_(a.p, a.role) }; break;
+          case 'updateConfig': out = a.role === 'host' ? updateConfig_(a.p, req.changes || {}) : { ok: false, error: 'HOST_ONLY' }; break;
+          case 'sync': out = sync_(a.p, req); break;
+          case 'photo': out = a.p.izin_foto === 'ya' ? photo_(a.p, req) : { ok: false, error: 'PHOTO_DISABLED' }; break;
+          case 'initVideo': out = a.p.izin_video === 'ya' ? initVideo_(a.p, req) : { ok: false, error: 'VIDEO_DISABLED' }; break;
+          case 'finalizeVideo': out = finalizeVideo_(a.p, req); break;
+          default: out = { ok: false, error: 'UNKNOWN_ACTION' };
+        }
+    }
     out.action = req.action; out.serverMs = Date.now() - t0;
     return json_(out);
   } catch (err) {
@@ -47,111 +68,224 @@ function doPost(e) {
   }
 }
 
-function checkPin_(req) {
-  var dev = String(req.deviceId || '').slice(0, 64);
-  if (!dev) return { ok: false, error: 'NO_DEVICE' };
-  var cache = CacheService.getScriptCache(), key = 'pinfail_' + dev, fails = Number(cache.get(key) || 0);
-  if (fails >= PIN_MAX_FAIL) return { ok: false, error: 'PIN_LOCKED' };
-  var pin = PropertiesService.getScriptProperties().getProperty('PIN');
-  if (!pin || String(req.pin || '') !== pin) { cache.put(key, String(fails + 1), PIN_BLOCK_SEC); return { ok: false, error: 'BAD_PIN', remaining: PIN_MAX_FAIL - fails - 1 }; }
-  cache.remove(key);
-  return { ok: true };
+/* ================= Proyek ================= */
+function createProject_(req) {
+  var dev = device_(req); if (!dev) return { ok: false, error: 'NO_DEVICE' };
+  var cache = CacheService.getScriptCache(), ck = 'create_' + dev, n = Number(cache.get(ck) || 0);
+  if (n >= 5) return { ok: false, error: 'TOO_MANY_CREATES' };
+  cache.put(ck, String(n + 1), 3600);
+
+  var id = String(req.projectId || '').trim().toUpperCase();
+  var nama = String(req.nama || '').trim().slice(0, 80);
+  if (!ID_RE.test(id)) return { ok: false, error: 'BAD_ID' };
+  if (!nama) return { ok: false, error: 'NO_NAME' };
+  if (!validPin_(req.pinTim) || !validPin_(req.pinHost)) return { ok: false, error: 'BAD_PIN_FORMAT' };
+  if (String(req.pinTim) === String(req.pinHost)) return { ok: false, error: 'SAME_PIN' };
+  var fid = folderId_(req.folderUrl);
+  if (!fid) return { ok: false, error: 'BAD_FOLDER_LINK' };
+
+  var lock = LockService.getScriptLock(); lock.waitLock(25000);
+  try {
+    var sh = configSheet_(), rows = readProjects_(sh);
+    if (rows.some(function (r) { return r.id === id; })) return { ok: false, error: 'ID_TAKEN' };
+    var max = Number(PropertiesService.getScriptProperties().getProperty('MAX_PROJECTS') || 30);
+    if (rows.length >= max) return { ok: false, error: 'SERVER_FULL' };
+
+    var folder, ss;
+    try {
+      folder = DriveApp.getFolderById(fid);
+      folder.getName();
+      ss = SpreadsheetApp.create('Data ' + nama + ' (' + id + ')');
+      DriveApp.getFileById(ss.getId()).moveTo(folder);
+    } catch (err) {
+      if (ss) try { DriveApp.getFileById(ss.getId()).setTrashed(true); } catch (e2) {}
+      return { ok: false, error: 'NO_FOLDER_ACCESS', serverEmail: Session.getEffectiveUser().getEmail() };
+    }
+    var foto = folder.createFolder('Foto'), video = folder.createFolder('Video');
+    var first = ss.getSheets()[0]; first.setName('INFO');
+    first.getRange(1, 1, 4, 2).setValues([['Proyek', nama], ['ID', id], ['Dibuat', new Date()], ['Catatan', 'Sheet data dibuat otomatis oleh Server Lapangan. Jangan ubah kolom "kunci".']]);
+    var salt = Utilities.getUuid();
+    var p = { id: id, nama: nama, folder_id: fid, spreadsheet_id: ss.getId(), foto_folder_id: foto.getId(), video_folder_id: video.getId(), salt: salt,
+      pin_tim_hash: hash_(salt, req.pinTim), pin_host_hash: hash_(salt, req.pinHost), izin_foto: 'ya', izin_video: 'tidak', video_max_mb: 1024,
+      link_video_luar: '', aktif: 'ya', dibuat: new Date(), perangkat_pembuat: dev, catatan: '' };
+    sh.appendRow(CONFIG_HEADER.map(function (h) { return p[h]; }));
+    return { ok: true, role: 'host', project: publicProject_(p, 'host') };
+  } finally { lock.releaseLock(); }
 }
 
-/**
- * records: [{ table, key, updated, deleted, row: {kolom: nilai} }]
- * Aturan gabung: nilai kosong dari perangkat tidak menimpa isi yang sudah ada,
- * supaya beberapa HP yang memegang event yang sama tidak saling menghapus.
- */
-function sync_(req) {
+function auth_(req) {
+  var dev = device_(req); if (!dev) return { ok: false, error: 'NO_DEVICE' };
+  var id = String(req.projectId || '').trim().toUpperCase();
+  var cache = CacheService.getScriptCache(), key = 'fail_' + dev + '_' + id, fails = Number(cache.get(key) || 0);
+  if (fails >= FAIL_MAX) return { ok: false, error: 'LOCKED' };
+  var p = ID_RE.test(id) ? readProjects_(configSheet_()).filter(function (r) { return r.id === id; })[0] : null;
+  var pin = String(req.pin || ''), role = null;
+  if (p && p.aktif === 'ya') {
+    if (hash_(p.salt, pin) === p.pin_host_hash) role = 'host';
+    else if (hash_(p.salt, pin) === p.pin_tim_hash) role = 'tim';
+  }
+  if (!role) { cache.put(key, String(fails + 1), FAIL_BLOCK_SEC); return { ok: false, error: 'BAD_LOGIN', remaining: FAIL_MAX - fails - 1 }; }
+  cache.remove(key);
+  return { ok: true, role: role, p: p };
+}
+
+function updateConfig_(p, c) {
+  var lock = LockService.getScriptLock(); lock.waitLock(25000);
+  try {
+    var sh = configSheet_(), rows = readProjects_(sh), cur = rows.filter(function (r) { return r.id === p.id; })[0];
+    if (!cur) return { ok: false, error: 'NOT_FOUND' };
+    if ('izin_foto' in c) cur.izin_foto = c.izin_foto ? 'ya' : 'tidak';
+    if ('izin_video' in c) cur.izin_video = c.izin_video ? 'ya' : 'tidak';
+    if ('video_max_mb' in c) { var mb = Number(c.video_max_mb); if (!(mb >= 50 && mb <= 4096)) return { ok: false, error: 'BAD_MAX' }; cur.video_max_mb = mb; }
+    if ('link_video_luar' in c) { var l = String(c.link_video_luar || '').trim(); if (l && !/^https:\/\//.test(l)) return { ok: false, error: 'BAD_LINK' }; cur.link_video_luar = l.slice(0, 500); }
+    if ('nama' in c && String(c.nama).trim()) cur.nama = String(c.nama).trim().slice(0, 80);
+    if (c.pin_tim_baru) {
+      if (!validPin_(c.pin_tim_baru)) return { ok: false, error: 'BAD_PIN_FORMAT' };
+      if (hash_(cur.salt, c.pin_tim_baru) === cur.pin_host_hash) return { ok: false, error: 'SAME_PIN' };
+      cur.pin_tim_hash = hash_(cur.salt, c.pin_tim_baru);
+    }
+    sh.getRange(cur._row, 1, 1, CONFIG_HEADER.length).setValues([CONFIG_HEADER.map(function (h) { return cur[h]; })]);
+    return { ok: true, role: 'host', project: publicProject_(cur, 'host') };
+  } finally { lock.releaseLock(); }
+}
+
+function publicProject_(p, role) {
+  var o = { id: p.id, nama: p.nama, izin_foto: p.izin_foto === 'ya', izin_video: p.izin_video === 'ya', video_max_mb: Number(p.video_max_mb) || 1024, link_video_luar: p.link_video_luar || '' };
+  if (role === 'host') { o.spreadsheetUrl = 'https://docs.google.com/spreadsheets/d/' + p.spreadsheet_id; o.folderUrl = 'https://drive.google.com/drive/folders/' + p.folder_id; }
+  return o;
+}
+
+/* ================= Data ================= */
+function sync_(p, req) {
   var recs = req.records || [];
   if (!Array.isArray(recs) || recs.length > MAX_BATCH) return { ok: false, error: 'BAD_BATCH' };
-  var lock = LockService.getScriptLock();
+  var ss = SpreadsheetApp.openById(p.spreadsheet_id), lock = LockService.getScriptLock(), acks = [], cache = {};
   lock.waitLock(25000);
-  var acks = [];
   try {
-    var cache = {};
     recs.forEach(function (r) {
       try {
-        if (TABLES.indexOf(r.table) < 0) throw new Error('tabel tidak dikenal');
-        var key = String(r.key || '');
-        if (!key || key.length > 120) throw new Error('kunci tidak valid');
-        var ctx = cache[r.table] || (cache[r.table] = loadTable_(r.table, Object.keys(r.row || {})));
-        ensureCols_(ctx, Object.keys(r.row || {}));
-        var vals = {};
-        Object.keys(r.row || {}).forEach(function (k) { vals[k] = clean_(r.row[k]); });
-        vals.kunci = key; vals.diperbarui_lokal = r.updated || ''; vals.diterima_server = new Date(); vals.perangkat = req.deviceId;
-        vals.dihapus = r.deleted ? 'ya' : '';
+        if (!TABLE_RE.test(String(r.table))) throw new Error('nama tabel tidak valid');
+        var key = String(r.key || ''); if (!key || key.length > 120) throw new Error('kunci tidak valid');
+        var cols = Object.keys(r.row || {}).filter(function (k) { return /^[A-Za-z0-9_]{1,40}$/.test(k); });
+        var ctx = cache[r.table] || (cache[r.table] = loadTable_(ss, r.table.toUpperCase(), cols));
+        ensureCols_(ctx, cols);
+        var vals = {}; cols.forEach(function (k) { vals[k] = clean_(r.row[k]); });
+        vals.kunci = key; vals.diperbarui_lokal = r.updated || ''; vals.diterima_server = new Date(); vals.perangkat = device_(req); vals.dihapus = r.deleted ? 'ya' : '';
         var rowNum = ctx.index[key];
         if (rowNum) {
           var cur = ctx.sh.getRange(rowNum, 1, 1, ctx.header.length).getValues()[0];
-          ctx.header.forEach(function (h, i) {
-            if (!(h in vals)) return;
-            var v = vals[h];
-            if (h === 'dihapus' || v !== '' || META.indexOf(h) >= 0) cur[i] = v;
-          });
+          ctx.header.forEach(function (h, i) { if (h in vals && (vals[h] !== '' || META.indexOf(h) >= 0)) cur[i] = vals[h]; });
           ctx.sh.getRange(rowNum, 1, 1, ctx.header.length).setValues([cur]);
         } else {
-          var line = ctx.header.map(function (h) { return h in vals ? vals[h] : ''; });
-          ctx.sh.appendRow(line);
+          ctx.sh.appendRow(ctx.header.map(function (h) { return h in vals ? vals[h] : ''; }));
           ctx.index[key] = ctx.sh.getLastRow();
         }
         acks.push({ key: r.table + '|' + key, ok: true });
-      } catch (err) {
-        acks.push({ key: r.table + '|' + r.key, ok: false, error: String(err.message || err) });
-      }
+      } catch (err) { acks.push({ key: r.table + '|' + r.key, ok: false, error: String(err.message || err) }); }
     });
-  } finally {
-    lock.releaseLock();
-  }
+  } finally { lock.releaseLock(); }
   return { ok: true, acks: acks };
 }
 
-function photo_(req) {
+/* ================= Foto ================= */
+function photo_(p, req) {
   var id = String(req.mediaId || '');
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(id)) return { ok: false, error: 'BAD_MEDIA_ID' };
   if (!PHOTO_MIME.test(String(req.mimeType))) return { ok: false, error: 'BAD_MIME' };
   var bytes = Utilities.base64Decode(String(req.base64 || ''));
   if (bytes.length > MAX_PHOTO_BYTES) return { ok: false, error: 'TOO_LARGE' };
-  var ev = safe_(req.eventId || 'TANPA-EVENT'), lok = safe_(req.lokasi || 'UMUM');
-  var lock = LockService.getScriptLock();
+  var ss = SpreadsheetApp.openById(p.spreadsheet_id), lock = LockService.getScriptLock();
   lock.waitLock(25000);
   try {
-    var sh = sheet_('FOTO'), hit = findKey_(sh, id);
+    var sh = sheet_(ss, 'FOTO', ['mediaId', 'diterima_server', 'perangkat', 'kode_event', 'lokasi', 'jenis', 'jam_foto', 'lintang', 'bujur', 'nama_file', 'ukuran_byte', 'drive_file_id', 'link']);
+    var hit = findKey_(sh, id);
     if (hit) { var v = sh.getRange(hit, 12, 1, 2).getValues()[0]; return { ok: true, duplicate: true, fileId: v[0], link: v[1] }; }
-    var folder = sub_(sub_(DriveApp.getFolderById(prop_('FOLDER_ID')), ev), lok);
+    var folder = sub_(sub_(DriveApp.getFolderById(p.foto_folder_id), safe_(req.eventId || 'TANPA-EVENT')), safe_(req.lokasi || 'UMUM'));
     var name = safe_(req.fileName || (id + '.jpg'));
     var file = folder.createFile(Utilities.newBlob(bytes, req.mimeType, name));
-    sh.appendRow([id, new Date(), req.deviceId, ev, lok, clean_(req.jenis), clean_(req.jam), clean_(req.lat), clean_(req.lon), name, bytes.length, file.getId(), file.getUrl()]);
+    sh.appendRow([id, new Date(), device_(req), clean_(req.eventId), clean_(req.lokasi), clean_(req.jenis), clean_(req.jam), clean_(req.lat), clean_(req.lon), name, bytes.length, file.getId(), file.getUrl()]);
     return { ok: true, duplicate: false, fileId: file.getId(), link: file.getUrl() };
-  } finally {
-    lock.releaseLock();
-  }
+  } finally { lock.releaseLock(); }
 }
 
-/* ---------- helper ---------- */
-function loadTable_(table, cols) {
-  var sh = sheet_(table.toUpperCase(), META.concat(cols));
-  var header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
-  var index = {}, n = sh.getLastRow();
+/* ================= Video (opsional) ================= */
+function initVideo_(p, req) {
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(String(req.mediaId || ''))) return { ok: false, error: 'BAD_MEDIA_ID' };
+  if (!VIDEO_MIME.test(String(req.mimeType || ''))) return { ok: false, error: 'BAD_MIME' };
+  var size = Number(req.sizeBytes), max = (Number(p.video_max_mb) || 1024) * 1048576;
+  if (!(size > 0)) return { ok: false, error: 'BAD_SIZE' };
+  if (size > max) return { ok: false, error: 'VIDEO_TOO_LARGE', maxMb: Number(p.video_max_mb) };
+  var origin = String(req.origin || '');
+  if (!ORIGINS.test(origin)) return { ok: false, error: 'BAD_ORIGIN' };
+  var meta = { name: safe_(req.fileName || req.mediaId + '.mp4'), mimeType: req.mimeType, parents: [p.video_folder_id], appProperties: { mediaId: req.mediaId, project: p.id } };
+  var res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,parents,webViewLink', {
+    method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true, payload: JSON.stringify(meta),
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Upload-Content-Type': req.mimeType, 'X-Upload-Content-Length': String(size), Origin: origin }
+  });
+  var h = res.getAllHeaders(), loc = h.Location || h.location;
+  if (res.getResponseCode() !== 200 || !loc) return { ok: false, error: 'INIT_FAILED', driveStatus: res.getResponseCode() };
+  return { ok: true, sessionUri: loc };
+}
+
+function finalizeVideo_(p, req) {
+  var id = String(req.mediaId || ''), fileId = String(req.fileId || '');
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(id) || !/^[A-Za-z0-9_-]{10,}$/.test(fileId)) return { ok: false, error: 'BAD_ID' };
+  var r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + fileId + '?fields=id,name,size,mimeType,parents,webViewLink', {
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true
+  });
+  if (r.getResponseCode() !== 200) return { ok: false, error: 'FILE_NOT_FOUND' };
+  var f = JSON.parse(r.getContentText());
+  if ((f.parents || []).indexOf(p.video_folder_id) < 0) return { ok: false, error: 'WRONG_FOLDER' };
+  if (req.sizeBytes && String(f.size) !== String(req.sizeBytes)) return { ok: false, error: 'SIZE_MISMATCH' };
+  var ss = SpreadsheetApp.openById(p.spreadsheet_id), lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    var sh = sheet_(ss, 'VIDEO', ['mediaId', 'diterima_server', 'perangkat', 'kode_event', 'lokasi', 'nama_file', 'ukuran_byte', 'drive_file_id', 'link']);
+    if (findKey_(sh, id)) return { ok: true, duplicate: true, link: f.webViewLink };
+    sh.appendRow([id, new Date(), device_(req), clean_(req.eventId), clean_(req.lokasi), f.name, Number(f.size), f.id, f.webViewLink]);
+    return { ok: true, duplicate: false, link: f.webViewLink };
+  } finally { lock.releaseLock(); }
+}
+
+/* ================= Helper ================= */
+function configSheet_() {
+  var id = PropertiesService.getScriptProperties().getProperty('CONFIG_ID');
+  if (!id) throw new Error('Server belum di-setup. Jalankan setup().');
+  return SpreadsheetApp.openById(id).getSheetByName('PROYEK');
+}
+function readProjects_(sh) {
+  var n = sh.getLastRow(); if (n < 2) return [];
+  var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  return sh.getRange(2, 1, n - 1, head.length).getValues().map(function (r, i) {
+    var o = { _row: i + 2 }; head.forEach(function (h, j) { o[h] = r[j]; });
+    o.id = String(o.id).toUpperCase(); o.aktif = String(o.aktif).toLowerCase(); o.izin_foto = String(o.izin_foto).toLowerCase(); o.izin_video = String(o.izin_video).toLowerCase();
+    return o;
+  }).filter(function (o) { return o.id; });
+}
+function hash_(salt, pin) {
+  var d = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(salt) + '|' + String(pin), Utilities.Charset.UTF_8);
+  return Utilities.base64Encode(d);
+}
+function validPin_(pin) { return /^[A-Za-z0-9]{4,20}$/.test(String(pin || '')); }
+function device_(req) { return String(req.deviceId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40); }
+function folderId_(url) {
+  var s = String(url || '').trim(), m = s.match(/\/folders\/([A-Za-z0-9_-]{10,})/) || s.match(/[?&]id=([A-Za-z0-9_-]{10,})/) || s.match(/^([A-Za-z0-9_-]{20,})$/);
+  return m ? m[1] : '';
+}
+function loadTable_(ss, name, cols) {
+  var sh = sheet_(ss, name, META.concat(cols));
+  var header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String), index = {}, n = sh.getLastRow();
   if (n >= 2) sh.getRange(2, 1, n - 1, 1).getValues().forEach(function (r, i) { if (r[0] !== '') index[String(r[0])] = i + 2; });
   return { sh: sh, header: header, index: index };
 }
 function ensureCols_(ctx, cols) {
-  var missing = cols.filter(function (c) { return ctx.header.indexOf(c) < 0; });
-  if (!missing.length) return;
-  ctx.sh.getRange(1, ctx.header.length + 1, 1, missing.length).setValues([missing]);
-  ctx.header = ctx.header.concat(missing);
+  var miss = cols.filter(function (c) { return ctx.header.indexOf(c) < 0; });
+  if (!miss.length) return;
+  ctx.sh.getRange(1, ctx.header.length + 1, 1, miss.length).setValues([miss]);
+  ctx.header = ctx.header.concat(miss);
 }
-function clean_(v) {
-  if (v === null || v === undefined) return '';
-  if (typeof v === 'number' || typeof v === 'boolean') return v;
-  var s = String(v).slice(0, 5000);
-  return /^[=+\-@]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s) ? "'" + s : s; // cegah formula injeksi
-}
-function prop_(k) { var v = PropertiesService.getScriptProperties().getProperty(k); if (!v) throw new Error('Script property ' + k + ' belum diisi. Jalankan setup().'); return v; }
-function sheet_(name, header) {
-  var ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID')), sh = ss.getSheetByName(name);
+function sheet_(ss, name, header) {
+  var sh = ss.getSheetByName(name);
   if (!sh) { sh = ss.insertSheet(name); if (header) { sh.appendRow(header); sh.setFrozenRows(1); } }
   return sh;
 }
@@ -159,6 +293,12 @@ function findKey_(sh, id) {
   var n = sh.getLastRow(); if (n < 2) return 0;
   var hit = sh.getRange(2, 1, n - 1, 1).createTextFinder(id).matchEntireCell(true).findNext();
   return hit ? hit.getRow() : 0;
+}
+function clean_(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'number' || typeof v === 'boolean') return v;
+  var s = String(v).slice(0, 5000);
+  return /^[=+\-@]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s) ? "'" + s : s;
 }
 function sub_(parent, name) { var it = parent.getFoldersByName(name); return it.hasNext() ? it.next() : parent.createFolder(name); }
 function safe_(s) { return String(s || '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120); }

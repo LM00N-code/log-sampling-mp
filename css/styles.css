@@ -72,3 +72,6 @@ hr{border:0;border-top:1px solid var(--bd);margin:14px 0}
 .sync span{font-size:11px;background:rgba(255,255,255,.18);border-radius:99px;padding:1px 8px}
 .sync span.warn{background:#f0b65a;color:#3a2c12}
 .sync span.bad{background:#ff8a80;color:#3d1a18}
+.btnlink{display:inline-block;text-decoration:none;text-align:center;border:1px solid var(--bd);border-radius:10px;padding:9px 12px;color:var(--pri);background:var(--card);font-weight:600;margin:4px 0}
+details.vidbox{margin-top:12px;border-top:1px solid var(--bd);padding-top:8px}
+details.vidbox summary,details.card summary{cursor:pointer;color:var(--pri);font-weight:600}

@@ -1,6 +1,6 @@
 "use strict";
 /* ================= Konstanta ================= */
-const APP_VERSION = "0.2.1";
+const APP_VERSION = "0.3.0";
 const LOKS = ["LLT", "LLR", "K"];
 const BASE_IV = ["T05", "T10", "T15", "T20"];
 const FT_IV = ["T30", "T40", "T55", "T70"];
@@ -12,14 +12,14 @@ const OPS = {
   kondLok: ["Debu/pasir", "Sampah", "Baru disapu", "Konstruksi", "Kendaraan parkir", "Daun/vegetasi"],
   traffic: ["Lancar", "Padat", "Macet"],
   catch: ["VALID", "REVISI", "TIDAK LAYAK"],
-  video: ["Belum dipindah", "Sudah di folder dosen"],
+  video: ["Belum dipindah", "Sudah di folder dosen", "Terunggah lewat aplikasi"],
   alat: ["Scoop stainless", "Corong stainless", "Gayung", "Lainnya"],
   insiden: ["Botol jatuh", "Botol pecah/bocor", "Botol terbuka lama", "Label lepas/luntur", "Botol cadangan dipakai", "Ganti sarung tangan", "Volume kurang", "Lainnya"],
   foto: ["Lokasi sebelum", "Lokasi saat", "Lokasi sesudah", "Arah aliran/catchment", "Botol & label", "Log sheet", "Insiden", "Lainnya"],
   kend: ["MC", "LV", "HV", "O"],
 };
 const KEND_NAMA = { MC: "Motor", LV: "Mobil", HV: "Bus/truk", O: "Lainnya" };
-const FOTO_STATUS = { QUEUED: "menunggu", UPLOADING: "mengirim…", RETRY_WAIT: "dicoba lagi", COMPLETE: "terkirim", NEEDS_ATTENTION: "perlu dicek" };
+const FOTO_STATUS = { LOCAL_ONLY: "hanya di HP", QUEUED: "menunggu", UPLOADING: "mengirim…", RETRY_WAIT: "dicoba lagi", COMPLETE: "terkirim", NEEDS_ATTENTION: "perlu dicek" };
 
 /* ================= State ================= */
 function uid() { return (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).replace(/-/g, "").slice(0, 24); }
@@ -32,9 +32,9 @@ function defaultState() {
       jarak: { LLT: 20, LLR: 20 },
       ahLok: "LLR", nama: [], bunyi: true, getar: true, wake: true, getarTally: 60, bunyiTally: false,
       device: "HP-" + Math.random().toString(36).slice(2, 6).toUpperCase(),
-      endpoint: "", pin: "",
+      endpoint: "", pin: "", project: null, localMode: false,
     },
-    events: {}, lokasi: {}, fb: {}, ah: {}, insiden: [], foto: [], traffic: {}, sync: { sent: {} },
+    events: {}, lokasi: {}, fb: {}, ah: {}, insiden: [], foto: [], traffic: {}, sync: { sent: {} }, videoUploads: {},
   };
 }
 let S = defaultState();
@@ -212,7 +212,8 @@ function renderHeader() {
   $("#selLok").value = curLok();
   const st = Sync.status, on = Sync.enabled(), chips = [];
   if (!Store.status.ok) chips.push(`<span class="bad">⚠ gagal simpan: ${esc(Store.status.lastError)}</span>`);
-  if (!on) chips.push(`<span class="warn">Belum tersambung server</span>`);
+  if (S.settings.project) chips.push(`<span>${esc(S.settings.project.id)}${S.settings.project.role === "host" ? " · host" : ""}</span>`);
+  if (!on) chips.push(`<span class="warn">${S.settings.project ? "Belum tersambung" : "Mode lokal"}</span>`);
   else {
     chips.push(`<span class="${st.pendingData ? "warn" : ""}">Data: ${st.running ? "mengirim…" : st.pendingData ? st.pendingData + " menunggu" : "terkirim"}</span>`);
     chips.push(`<span class="${st.failedFoto ? "bad" : st.pendingFoto ? "warn" : ""}">Foto: ${st.pendingFoto ? st.pendingFoto + " menunggu" : "terkirim"}</span>`);
@@ -229,10 +230,10 @@ function renderLapangan() {
   const e = curEv();
   if (!e) return `<div class="card empty">Belum ada event.<br><br><button class="pri" data-act="new-event">+ Buat event baru</button></div>`;
   const lok = curLok(), L = ensureLok(e.code, lok), fb = ensureFB(e.code, lok), ft = isFT(e.code, lok);
-  const holdAH = S.settings.ahLok === lok, ah = ensureAH(e.code), list = ivList(e.code, lok);
+  const holdAH = S.settings.ahLok === lok, ah = ensureAH(e.code), list = ivList(e.code, lok), pj = S.settings.project || {};
   const nextIv = list.find((c) => !L.intervals[c].aktual);
   let h = "";
-  if (!Sync.enabled()) h += `<div class="banner">Belum tersambung ke server. Data tetap tersimpan di HP; isi alamat server dan PIN di tab Setelan.</div>`;
+  if (!Sync.enabled()) h += `<div class="banner">Mode lokal: data hanya tersimpan di HP ini. Gabung ke proyek lewat tab Setelan supaya data terkirim.</div>`;
   h += `<div class="card"><h2>${esc(e.code)} · ${lok} <span class="pill">${esc(S.settings.titik[lok] || "")}</span> ${ft ? '<span class="pill warn">FULL-TIME</span>' : ""}</h2>
     <div class="grid">
       <div><label>Petugas sampel</label><input list="dlNama" data-bind="lokasi:${L.id}:petSampel" value="${esc(L.petSampel)}"></div>
@@ -301,13 +302,14 @@ function renderLapangan() {
   </div>`;
   if (lok !== "K") {
     h += `<div class="card"><h2>Video traffic</h2>
-      <p class="muted">Nama file: <span class="code">${videoName(e.code, lok)}</span>. ${ft ? "Full-time: rekam sampai sampling selesai." : "Rekam 20 menit sejak runoff."} Video dipindah ke folder dosen di luar aplikasi ini.</p>
+      <p class="muted">Nama file: <span class="code">${videoName(e.code, lok)}</span>. ${ft ? "Full-time: rekam sampai sampling selesai." : "Rekam 20 menit sejak runoff."} Upload video lewat link yang disediakan.</p>
+      ${pj.link_video_luar ? `<a class="btnlink" href="${esc(pj.link_video_luar)}" target="_blank" rel="noopener">📂 Buka folder upload dosen</a>` : ""}
       <div class="grid">
         <div><label>Video mulai</label>${L.vidMulai ? timeChip(L.vidMulai, "lokasi:" + L.id + ":vidMulai", L.vidMulaiEdit) : `<button class="sm" data-act="stamp" data-target="lokasi:${L.id}:vidMulai">Catat mulai</button>`}</div>
         <div><label>Video selesai</label>${L.vidSelesai ? timeChip(L.vidSelesai, "lokasi:" + L.id + ":vidSelesai", L.vidSelesaiEdit) : `<button class="sm" data-act="stamp" data-target="lokasi:${L.id}:vidSelesai">Catat selesai</button>`}</div>
         <div><label>Status video</label><select data-bind="lokasi:${L.id}:video">${opts(OPS.video, L.video, false)}</select></div>
         <div><label>Link (opsional)</label><input data-bind="lokasi:${L.id}:link" value="${esc(L.link)}"></div>
-      </div></div>`;
+      </div>${pj.izin_video ? videoUploadBox(e.code, lok) : ""}</div>`;
   } else {
     h += `<div class="card"><h2>Kendaraan di kontrol</h2><label class="chk"><input type="checkbox" data-bind="lokasi:${L.id}:adaKendaraan" ${L.adaKendaraan ? "checked" : ""}>Ada kendaraan lewat selama sampling</label></div>`;
   }
@@ -431,12 +433,7 @@ function renderData() {
 /* ================= Tab: Setelan ================= */
 function renderSetelan() {
   const s = S.settings;
-  return `<div class="card"><h2>Server</h2>
-    <label>Alamat server (URL Web App Apps Script)</label><input data-bind="set:endpoint" value="${esc(s.endpoint)}" placeholder="https://script.google.com/macros/s/…/exec">
-    <div class="grid" style="margin-top:8px"><div><label>PIN tim</label><input type="password" data-bind="set:pin" value="${esc(s.pin)}"></div><div><label>ID perangkat</label><input data-bind="set:device" value="${esc(s.device)}"></div></div>
-    <div class="btnrow" style="margin-top:8px"><button class="sm" data-act="test-server">Tes koneksi</button><button class="sm" data-act="copy-setup">Salin link pengaturan untuk tim</button></div>
-    <p class="muted">Link pengaturan berisi alamat server saja (tanpa PIN). Anggota tim cukup membuka link itu, lalu mengetik PIN.</p>
-    <p class="muted">PIN hanya kode akses tim, bukan kata sandi pribadi. Disimpan di HP ini saja.</p></div>
+  return `${renderProjectCard()}
   <div class="card"><h2>Tim & lokasi</h2>
     <label>Daftar nama anggota (satu per baris)</label><textarea id="namaTa">${esc(s.nama.join("\n"))}</textarea>
     <div class="grid3" style="margin-top:8px">${LOKS.map((l) => `<div><label>Titik ${l}</label><input data-bind="set:titik:${l}" value="${esc(s.titik[l])}"></div>`).join("")}</div>
@@ -453,13 +450,71 @@ function renderSetelan() {
     <label>Kekuatan getar tiap ketukan</label><select data-bind="set:getarTally">${[["0", "Mati"], ["30", "Lemah"], ["60", "Sedang"], ["100", "Kuat"]].map(([v, t]) => `<option value="${v}" ${String(s.getarTally) === v ? "selected" : ""}>${t}</option>`).join("")}</select>
     <label class="chk" style="margin-top:8px"><input type="checkbox" data-bind="set:bunyiTally" ${s.bunyiTally ? "checked" : ""}>Bunyi klik tiap ketukan</label>
     <button class="sm" data-act="test-tally" style="margin-top:6px">Coba getar ketukan</button></div>
+  <details class="card"><summary><b>Lanjutan</b></summary>
+    <label style="margin-top:8px">Alamat server (kosongkan untuk memakai bawaan aplikasi)</label><input data-bind="set:endpoint" value="${esc(s.endpoint)}" placeholder="${esc(CONFIG.SERVER_URL || "https://script.google.com/macros/s/…/exec")}">
+    <label style="margin-top:8px">ID perangkat</label><input data-bind="set:device" value="${esc(s.device)}">
+  </details>
   <div class="card muted" id="storeInfo">Versi ${APP_VERSION}. Data tersimpan di HP ini (IndexedDB)${Store.status.migrated ? "; data v0.1 sudah dipindahkan" : ""}${Store.status.persisted === false ? ". Browser belum mengizinkan penyimpanan permanen; ekspor JSON secara berkala." : "."}</div>`;
 }
 
+/* ================= Proyek: onboarding, kartu proyek, panel host ================= */
+let obMode = "join", obPrefill = "";
+function renderOnboard() {
+  const srv = Sync.endpoint();
+  const tabs = `<div class="chips"><button data-act="ob-mode" data-m="join" class="${obMode === "join" ? "on" : ""}">Gabung proyek</button><button data-act="ob-mode" data-m="create" class="${obMode === "create" ? "on" : ""}">Buat proyek baru (host)</button></div>`;
+  let h = `<div class="card"><h2>Selamat datang</h2><p class="muted">Gabung ke proyek dengan ID dan PIN dari host, atau buat proyek baru sebagai host.</p>${tabs}`;
+  if (!srv) h += `<div class="banner">Alamat server belum diatur di aplikasi ini. Isi di bawah (dari pengelola server).</div><label>Alamat server</label><input id="obServer" placeholder="https://script.google.com/macros/s/…/exec">`;
+  if (obMode === "join") {
+    h += `<label style="margin-top:8px">ID proyek</label><input id="obId" autocapitalize="characters" value="${esc(obPrefill)}" placeholder="mis. MP-ITB">
+      <label style="margin-top:8px">PIN</label><input id="obPin" type="password" placeholder="PIN tim atau PIN host">
+      <button class="pri big" style="margin-top:12px" data-act="ob-join">Masuk</button>`;
+  } else {
+    h += `<label style="margin-top:8px">Nama proyek</label><input id="obNama" placeholder="mis. Sampling Mikroplastik Limpasan">
+      <label style="margin-top:8px">ID proyek (dibagikan ke tim)</label><input id="obId" autocapitalize="characters" placeholder="3–24 huruf besar/angka/tanda hubung, mis. MP-ITB">
+      <div class="grid" style="margin-top:8px"><div><label>PIN tim</label><input id="obPinTim" type="password"></div><div><label>PIN host (rahasia)</label><input id="obPinHost" type="password"></div></div>
+      <label style="margin-top:8px">Link folder Google Drive</label><input id="obFolder" placeholder="https://drive.google.com/drive/folders/…">
+      <p class="muted">Bagikan folder itu sebagai <b>Editor</b>: ke "Anyone with the link", atau ke email server (muncul bila server belum bisa menulis). Spreadsheet data dan folder Foto/Video dibuat otomatis di dalamnya.</p>
+      <div id="obHelp"></div>
+      <button class="pri big" style="margin-top:8px" data-act="ob-create">Buat proyek</button>`;
+  }
+  h += `<p style="margin-top:14px"><a href="#" data-act="ob-local">Pakai tanpa server (mode lokal)</a></p></div>`;
+  return h;
+}
+function renderProjectCard() {
+  const p = S.settings.project;
+  if (!p) return `<div class="card"><h2>Proyek</h2><p class="muted">Belum tergabung ke proyek. Data hanya di HP ini.</p><button class="pri" data-act="ob-open">Gabung / buat proyek</button></div>`;
+  let h = `<div class="card"><h2>Proyek <span class="pill ${p.role === "host" ? "warn" : ""}">${p.role === "host" ? "HOST" : "TIM"}</span></h2>
+    <table><tr><td>Nama</td><td><b>${esc(p.nama)}</b></td></tr><tr><td>ID</td><td class="code">${esc(p.id)}</td></tr>
+    <tr><td>Upload foto</td><td>${p.izin_foto ? "diizinkan" : "dimatikan host"}</td></tr><tr><td>Upload video</td><td>${p.izin_video ? "diizinkan (maks " + p.video_max_mb + " MB)" : "dimatikan host"}</td></tr></table>
+    <div class="btnrow" style="margin-top:8px"><button class="sm" data-act="test-server">Tes koneksi</button><button class="sm" data-act="copy-invite">Salin link undangan tim</button><button class="sm bad" data-act="leave-project">Keluar</button></div>
+    <p class="muted">Link undangan hanya berisi ID proyek. Anggota tim tetap perlu PIN tim.</p></div>`;
+  if (p.role === "host") {
+    h += `<div class="card"><h2>Panel host</h2>
+      ${p.spreadsheetUrl ? `<div class="btnrow"><a class="btnlink" href="${esc(p.spreadsheetUrl)}" target="_blank" rel="noopener">📊 Spreadsheet data</a><a class="btnlink" href="${esc(p.folderUrl)}" target="_blank" rel="noopener">📁 Folder proyek</a></div>` : ""}
+      <label class="chk" style="margin-top:8px"><input type="checkbox" id="hFoto" ${p.izin_foto ? "checked" : ""}>Izinkan upload foto lewat aplikasi</label>
+      <label class="chk"><input type="checkbox" id="hVideo" ${p.izin_video ? "checked" : ""}>Izinkan upload video lewat aplikasi</label>
+      <label style="margin-top:6px">Batas ukuran video</label><select id="hMax">${[500, 1024, 2048, 4096].map((v) => `<option value="${v}" ${+p.video_max_mb === v ? "selected" : ""}>${v >= 1024 ? v / 1024 + " GB" : v + " MB"}</option>`).join("")}</select>
+      <label style="margin-top:6px">Link folder upload video dari dosen (opsional)</label><input id="hLink" value="${esc(p.link_video_luar)}" placeholder="https://drive.google.com/…">
+      <label style="margin-top:6px">Ganti PIN tim (kosongkan bila tidak diganti)</label><input id="hPin" type="password">
+      <button class="pri" style="margin-top:10px;width:100%" data-act="host-save">Simpan pengaturan proyek</button></div>`;
+  }
+  return h;
+}
+function videoUploadBox(ev, lok) {
+  const key = lokKey(ev, lok), job = (S.videoUploads || {})[key], p = S.settings.project || {};
+  const st = !job ? "" : job.status === "COMPLETE" ? `✔ Terunggah. <a href="${esc(job.link)}" target="_blank" rel="noopener">Buka</a>` : job.status === "PAUSED" ? `Terjeda di ${((job.offset || 0) / 1048576).toFixed(0)} / ${(job.size / 1048576).toFixed(0)} MB. Pilih file yang sama untuk melanjutkan.` : job.status === "UPLOADING" && !Video.busy() ? "Terhenti. Pilih file yang sama untuk melanjutkan." : esc(job.err || "");
+  return `<details class="vidbox" ${Video.busy() || (job && job.status !== "COMPLETE") ? "open" : ""}><summary>Upload video lewat aplikasi (opsional)</summary>
+    <p class="muted">Pakai WiFi. Maks ${p.video_max_mb} MB. Jangan tutup aplikasi selama upload; kalau terputus, pilih file yang sama untuk melanjutkan.</p>
+    <p id="vidSt-${key}">${st}</p><progress id="vidProg-${key}" max="100" value="${job && job.size ? Math.round(100 * (job.offset || (job.status === "COMPLETE" ? job.size : 0)) / job.size) : 0}" style="width:100%"></progress>
+    <div class="btnrow"><button class="sm" data-act="vid-pick" data-key="${key}" ${Video.busy() ? "disabled" : ""}>Pilih video</button>${Video.busy() ? `<button class="sm bad" data-act="vid-cancel">Jeda</button>` : ""}</div></details>`;
+}
+
 /* ================= Render ================= */
+function needsOnboard() { return !S.settings.project && !S.settings.localMode; }
 function render() {
   renderHeader();
   const map = { lapangan: renderLapangan, event: renderEvent, traffic: renderTraffic, data: renderData, setelan: renderSetelan };
+  if (needsOnboard()) { $("#app").innerHTML = renderOnboard(); $("#timerbar").style.display = "none"; return; }
   $("#app").innerHTML = map[tab]() + `<datalist id="dlNama">${S.settings.nama.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>`;
   if (tab === "lapangan") loadThumbs();
   tick();
@@ -586,7 +641,7 @@ document.addEventListener("click", async (ev) => {
     case "sync-now": Sync.schedule(0); toast("Mengirim…"); break;
     case "test-server": {
       el.disabled = true;
-      try { await Sync.test(); toast("Tersambung. PIN benar."); Sync.schedule(0); } catch (x) { toast("Gagal: " + x.message); }
+      try { await Sync.test(); toast("Tersambung sebagai " + S.settings.project.role); Sync.schedule(0); render(); } catch (x) { toast("Gagal: " + x.message); }
       el.disabled = false; break;
     }
     case "csv": download(`${el.dataset.t}_${fmtD(nowIso())}.csv`, toCSV(tables()[el.dataset.t])); break;
@@ -612,16 +667,60 @@ document.addEventListener("click", async (ev) => {
     }
     case "wipe": {
       if (!confirm("Hapus SEMUA data di HP ini? Data di server tidak ikut terhapus.") || !confirm("Yakin? Data yang belum terkirim akan hilang.")) break;
-      const keep = S.settings; S = defaultState(); S.settings = Object.assign(S.settings, { nama: keep.nama, titik: keep.titik, device: keep.device, endpoint: keep.endpoint, pin: keep.pin, ahLok: keep.ahLok, jarak: keep.jarak });
+      const keep = S.settings; S = defaultState(); S.settings = Object.assign(S.settings, { nama: keep.nama, titik: keep.titik, device: keep.device, endpoint: keep.endpoint, pin: keep.pin, project: keep.project, localMode: keep.localMode, ahLok: keep.ahLok, jarak: keep.jarak });
       await Store.fotoClear(); Sync.setState(S); save(); render(); break;
     }
     case "test-tally": tallyFeedback(el); break;
-    case "copy-setup": {
-      if (!S.settings.endpoint) { toast("Isi alamat server dulu"); break; }
-      const link = location.origin + location.pathname + "#server=" + encodeURIComponent(S.settings.endpoint);
-      try { await navigator.clipboard.writeText(link); toast("Link disalin. Kirim ke tim lewat chat pribadi/grup tim."); } catch (x) { prompt("Salin link ini:", link); }
+    case "copy-invite": {
+      const p = S.settings.project; if (!p) break;
+      let link = location.origin + location.pathname + "#proyek=" + encodeURIComponent(p.id);
+      if (S.settings.endpoint && S.settings.endpoint !== CONFIG.SERVER_URL) link += "&server=" + encodeURIComponent(S.settings.endpoint);
+      try { await navigator.clipboard.writeText(link); toast("Link undangan disalin. Bagikan PIN tim secara terpisah."); } catch (x) { prompt("Salin link ini:", link); }
       break;
     }
+    case "ob-mode": obMode = el.dataset.m; render(); break;
+    case "ob-open": S.settings.localMode = false; render(); break;
+    case "ob-local": S.settings.localMode = true; save(); tab = "lapangan"; render(); break;
+    case "ob-join": case "ob-create": {
+      const srvIn = $("#obServer");
+      if (srvIn && srvIn.value.trim()) S.settings.endpoint = srvIn.value.trim();
+      el.disabled = true; const label = el.textContent; el.textContent = "Menghubungi server…";
+      try {
+        if (act === "ob-join") {
+          const id = $("#obId").value.trim(), pin = $("#obPin").value;
+          if (!id || !pin) throw new Error("Isi ID proyek dan PIN");
+          await Sync.login(id, pin);
+        } else {
+          const f = { nama: $("#obNama").value.trim(), id: $("#obId").value.trim(), pinTim: $("#obPinTim").value, pinHost: $("#obPinHost").value, folderUrl: $("#obFolder").value.trim() };
+          if (!f.nama || !f.id || !f.pinTim || !f.pinHost || !f.folderUrl) throw new Error("Lengkapi semua isian");
+          await Sync.create(f);
+        }
+        S.settings.localMode = false; obPrefill = ""; save(); tab = "lapangan"; render();
+        toast(`Tergabung ke ${S.settings.project.nama} sebagai ${S.settings.project.role}`);
+      } catch (x) {
+        el.disabled = false; el.textContent = label; toast(x.message);
+        if (x.code === "NO_FOLDER_ACCESS" && x.data && x.data.serverEmail) {
+          const box = $("#obHelp");
+          if (box) box.innerHTML = `<div class="banner">Server belum bisa menulis ke folder itu. Buka folder di Google Drive → Bagikan → tambahkan <b class="code">${esc(x.data.serverEmail)}</b> sebagai <b>Editor</b> (atau ubah akses umum menjadi "Anyone with the link: Editor"), lalu tekan Buat proyek lagi.</div>`;
+        }
+      }
+      break;
+    }
+    case "leave-project": {
+      const unsent = Sync.status.pendingData || Sync.status.pendingFoto;
+      if (!confirm(`Keluar dari proyek ${S.settings.project.id}?${unsent ? " Masih ada data/foto yang BELUM terkirim dan tidak akan dikirim sampai kamu gabung lagi." : ""} Data di HP ini tetap tersimpan.`)) break;
+      S.settings.project = null; S.settings.pin = ""; S.settings.localMode = false; save(); render(); break;
+    }
+    case "host-save": {
+      const changes = { izin_foto: $("#hFoto").checked, izin_video: $("#hVideo").checked, video_max_mb: +$("#hMax").value, link_video_luar: $("#hLink").value.trim() };
+      const np = $("#hPin").value; if (np) changes.pin_tim_baru = np;
+      el.disabled = true;
+      try { await Sync.updateConfig(changes); toast(np ? "Tersimpan. Beritahu tim PIN yang baru." : "Pengaturan proyek tersimpan"); render(); }
+      catch (x) { toast(x.message); el.disabled = false; }
+      break;
+    }
+    case "vid-pick": vidKey = el.dataset.key; $("#videoInput").click(); break;
+    case "vid-cancel": Video.cancel(); break;
     case "test-alarm": beep(2); buzz([200, 100, 200]); toast("Kalau tidak terdengar, cek volume dan mode senyap"); break;
   }
 });
@@ -640,6 +739,19 @@ $("#fotoInput").addEventListener("change", async (ev) => {
     S.foto.push({ id, ev: ctx.ev, lok: ctx.lok, jenis: ctx.jenis, jam, nama: `${ctx.ev}-${ctx.lok}-FOTO-${slug}-${n}.jpg`, lat: fix ? fix.lat : null, lon: fix ? fix.lon : null, status: "QUEUED" });
     save(); render(); toast("Foto tersimpan di HP" + (Sync.enabled() ? ", akan dikirim" : ""));
   } catch (x) { toast(x.message); }
+});
+let vidKey = "";
+$("#videoInput").addEventListener("change", async (ev) => {
+  const file = ev.target.files[0]; ev.target.value = ""; if (!file || !vidKey) return;
+  const key = vidKey, [evc, lok] = [key.slice(0, key.lastIndexOf("-")), key.slice(key.lastIndexOf("-") + 1)];
+  const setSt = (t) => { const x = $("#vidSt-" + key); if (x) x.innerHTML = t; };
+  const prog = (done, tot) => { const pr = $("#vidProg-" + key); if (pr) pr.value = Math.round((100 * done) / tot); setSt(`Mengunggah ${(done / 1048576).toFixed(0)} / ${(tot / 1048576).toFixed(0)} MB…`); };
+  render(); setSt("Menyiapkan upload…");
+  try {
+    const job = await Video.upload(file, { key, ev: evc, lok, name: videoName(evc, lok) }, prog);
+    const L = ensureLok(evc, lok); L.video = "Terunggah lewat aplikasi"; L.link = job.link; touch(L); save();
+    toast("Video terunggah"); render();
+  } catch (x) { toast(x.message); render(); }
 });
 $("#importInput").addEventListener("change", async (ev) => {
   const file = ev.target.files[0]; ev.target.value = ""; if (!file) return;
@@ -698,13 +810,18 @@ function updAH() {
   } catch (e) { toast("Gagal membuka data: " + e.message); }
   if (!S.settings.cur.ev) S.settings.cur.ev = Object.keys(S.events).sort().pop() || "";
   const applySetupHash = () => {
-    const hs = new URLSearchParams(location.hash.slice(1)).get("server");
-    if (!hs) return false;
+    const q = new URLSearchParams(location.hash.slice(1)), hs = q.get("server"), pid = q.get("proyek");
+    if (!hs && !pid) return false;
     history.replaceState(null, "", location.pathname);
-    if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(hs)) { setTimeout(() => toast("Link pengaturan tidak valid"), 300); return false; }
-    S.settings.endpoint = hs; tab = "setelan"; Store.save(S);
-    setTimeout(() => toast("Alamat server terisi. Ketik PIN tim lalu tekan Tes koneksi."), 300);
-    return true;
+    if (hs) {
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(hs)) { setTimeout(() => toast("Link tidak valid"), 300); return false; }
+      S.settings.endpoint = hs;
+    }
+    if (pid) {
+      if (S.settings.project && S.settings.project.id !== pid.toUpperCase()) { setTimeout(() => toast(`Kamu masih di proyek ${S.settings.project.id}. Keluar dulu di Setelan untuk gabung ${pid}.`), 300); }
+      else if (!S.settings.project) { S.settings.localMode = false; obMode = "join"; obPrefill = pid.toUpperCase(); setTimeout(() => toast("Ketik PIN tim untuk bergabung"), 300); }
+    }
+    Store.save(S); return true;
   };
   applySetupHash();
   window.addEventListener("hashchange", () => { if (applySetupHash()) render(); });

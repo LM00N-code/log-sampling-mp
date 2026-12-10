@@ -1,31 +1,30 @@
-# Panduan Server (v0.2)
+# Server Lapangan (v0.3) — satu server untuk banyak proyek
 
-Server ini menerima **data lapangan** (ke Google Sheets) dan **foto** (ke Google Drive). Video tidak lewat server ini.
+Server dipasang **sekali** oleh pengelola (satu akun Google khusus). Setelah itu:
 
-## Pasang (sekali, ±10 menit)
+- **Host** membuat proyek dari aplikasi: nama, ID proyek, PIN tim, PIN host, dan link folder Google Drive.
+- **Tim** bergabung dari aplikasi dengan ID proyek + PIN tim.
+- Data masuk ke spreadsheet di folder proyek; foto ke subfolder `Foto`; video (bila diizinkan host) ke `Video`.
 
-1. Buka https://script.google.com → **New project** → beri nama `Server Log Sampling MP`. (Buat proyek baru, jangan pakai proyek PoC.)
-2. Tempel isi [`Code.gs`](Code.gs) ke `Code.gs`.
-3. ⚙ **Project Settings** → centang *Show "appsscript.json"* → ganti isinya dengan [`appsscript.json`](appsscript.json). Simpan.
-4. Pilih fungsi **`setup`** → **Run** → izinkan akses (*Advanced → Go to … (unsafe) → Allow*).
-   *Execution log* menampilkan link spreadsheet **Data Sampling MP** dan folder **Foto Sampling MP**.
-5. ⚙ **Project Settings → Script Properties** → ganti `PIN` dengan PIN tim.
-6. **Deploy → New deployment → Web app**: Execute as **Me**, Who has access **Anyone** → salin URL `/exec`.
-7. Di setiap HP: aplikasi → **Setelan** → isi **Alamat server** dan **PIN** → **Tes koneksi**.
+## Pemasangan oleh pengelola (lewat clasp)
 
-Kalau kode diubah: **Deploy → Manage deployments → ✏ → Version: New version** (URL tetap).
+1. Login ke akun Google khusus server, buka https://script.google.com/home/usersettings → nyalakan **Google Apps Script API**.
+2. Di laptop: `clasp login` (login dengan akun server), lalu dari folder `server/`: `clasp create --type webapp --title "Server Lapangan"` → `clasp push`.
+3. Buka proyek di editor (`clasp open`), jalankan **`setup`** sekali dan izinkan aksesnya. Execution log menampilkan link spreadsheet konfigurasi dan email server.
+4. Deploy: `clasp deploy --description "v0.3"` (Web app: Execute as Me, Anyone). Salin URL `/exec` ke `js/config.js` (`SERVER_URL`).
+5. Update berikutnya: `clasp push` lalu `clasp deploy -i <deploymentId>` supaya URL tetap sama.
 
-## Isi spreadsheet
+## Spreadsheet konfigurasi (`Server Lapangan - Konfigurasi`, sheet `PROYEK`)
 
-Satu sheet per tabel: `EVENT`, `LOKASI`, `INTERVAL`, `FIELD_BLANK`, `AIR_HUJAN`, `INSIDEN`, `TRAFFIC_5MENIT`, `KECEPATAN`, `FOTO`.
+Satu baris per proyek. PIN disimpan sebagai hash (tidak bisa dibaca). Pengelola bisa:
+- menonaktifkan proyek: `aktif = tidak`,
+- membatasi jumlah proyek: Script Property `MAX_PROJECTS` (default 30).
 
-- Kolom `kunci` = kode unik baris (mis. `E01-LLT-T05`). Satu kode = satu baris; data yang diperbarui menimpa baris yang sama.
-- Isian **kosong** dari HP tidak menimpa isian yang sudah ada (aman bila beberapa HP memegang event yang sama).
-- Baris insiden/kecepatan yang dihapus di HP ditandai `dihapus = ya`, tidak dihapus dari sheet.
-- Foto tersimpan di `Foto Sampling MP/<event>/<lokasi>/`.
+Host mengatur izin foto/video, batas ukuran video, link folder dosen, dan PIN tim dari **Panel host** di aplikasi.
 
 ## Keamanan
 
-- PIN hanya kode akses tim. Ganti PIN di Script Properties bila bocor; HP tim cukup mengisi PIN baru.
-- 5 kali PIN salah dari satu perangkat → dikunci 15 menit.
-- Spreadsheet dan folder foto privat milikmu; bagikan ke koordinator/dosen lewat tombol *Share* Google seperti biasa.
+- Akses = ID proyek + PIN. Salah 5 kali dari satu perangkat → terkunci 15 menit untuk proyek itu.
+- PIN host terpisah dari PIN tim; hanya host yang bisa mengubah pengaturan proyek.
+- Server hanya menulis ke folder yang dibagikan ke akun server. Folder "Anyone with the link: Editor" bisa diubah siapa pun yang memegang link; lebih aman dibagikan ke email server saja.
+- File yang dibuat server memakai kuota akun server.
