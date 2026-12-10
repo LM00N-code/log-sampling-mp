@@ -1,6 +1,6 @@
 "use strict";
 /* ================= Konstanta ================= */
-const APP_VERSION = "0.2.0";
+const APP_VERSION = "0.2.1";
 const LOKS = ["LLT", "LLR", "K"];
 const BASE_IV = ["T05", "T10", "T15", "T20"];
 const FT_IV = ["T30", "T40", "T55", "T70"];
@@ -30,7 +30,7 @@ function defaultState() {
       cur: { ev: "", lok: "LLT" },
       titik: { LLT: "JND03 (Jl. Juanda)", LLR: "Jl D", K: "Jl 7" },
       jarak: { LLT: 20, LLR: 20 },
-      ahLok: "LLR", nama: [], bunyi: true, getar: true, wake: true,
+      ahLok: "LLR", nama: [], bunyi: true, getar: true, wake: true, getarTally: 60, bunyiTally: false,
       device: "HP-" + Math.random().toString(36).slice(2, 6).toUpperCase(),
       endpoint: "", pin: "",
     },
@@ -155,6 +155,12 @@ function beep(n = 1, f = 880) {
   }
 }
 function buzz(p) { try { if (S.settings.getar && navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
+function tallyFeedback(el) {
+  const ms = +S.settings.getarTally || 0;
+  if (ms) buzz(ms);
+  if (S.settings.bunyiTally && actx) { const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime; o.frequency.value = 1200; o.connect(g); g.connect(actx.destination); g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06); o.start(t); o.stop(t + 0.07); }
+  el.animate([{ transform: "scale(0.92)", filter: "brightness(1.5)" }, { transform: "scale(1)", filter: "brightness(1)" }], { duration: 160 });
+}
 let wakeLock = null;
 async function wantWake(on) {
   try {
@@ -360,7 +366,6 @@ let trSeg = "0-5", trLok = "LLT", swSpeed = null;
 function renderTraffic() {
   const e = curEv();
   if (!e) return `<div class="card empty">Buat event dulu di tab Event.</div>`;
-  if (trLok === "K") trLok = "LLT";
   const T = ensureTraffic(e.code, trLok), C = trCounts(T);
   if (!T.segs.includes(trSeg)) trSeg = T.segs[0];
   const cur = C[trSeg], segTot = (s) => OPS.kend.reduce((a, k) => a + C[s][k], 0);
@@ -368,8 +373,9 @@ function renderTraffic() {
   const totAll = { MC: 0, LV: 0, HV: 0, O: 0 }; T.segs.forEach((s) => OPS.kend.forEach((k) => (totAll[k] += C[s][k])));
   const grand = OPS.kend.reduce((a, k) => a + totAll[k], 0), sp = T.speeds.map((x) => x.kmh);
   return `<div class="card"><h2>Hitung dari video ${e.code}</h2>
-    <div class="chips">${["LLT", "LLR"].map((l) => `<button data-act="tr-lok" data-lok="${l}" class="${l === trLok ? "on" : ""}">${l}</button>`).join("")}</div>
-    <p class="muted">Putar video <span class="code">${videoName(e.code, trLok)}</span>. Pilih segmen 5 menit, lalu ketuk sesuai kendaraan yang lewat.</p>
+    <div class="chips">${LOKS.map((l) => `<button data-act="tr-lok" data-lok="${l}" class="${l === trLok ? "on" : ""}">${l}</button>`).join("")}</div>
+    ${trLok === "K" ? `<p class="muted">Kontrol: panduan tidak mewajibkan hitung penuh. Pakai bila ingin mencatat kendaraan yang sempat lewat.</p>` : ""}
+    <p class="muted">Putar video <span class="code">${trLok === "K" ? "rekaman kontrol (bila ada)" : videoName(e.code, trLok)}</span>. Pilih segmen 5 menit, lalu ketuk sesuai kendaraan yang lewat.</p>
     <div class="chips">${T.segs.map((s) => `<button data-act="tr-seg" data-seg="${s}" class="${s === trSeg ? "on" : ""}">${s} mnt</button>`).join("")}<button data-act="tr-addseg">+ segmen</button></div>
     <div class="tally">${OPS.kend.map((k) => `<button class="t-${k}" data-act="tally" data-k="${k}"><small>${KEND_NAMA[k]}</small>${k}<span>${cur[k]}</span></button>`).join("")}</div>
     <div class="btnrow" style="margin-top:10px"><button data-act="tr-undo">↶ Urungkan</button></div>
@@ -428,7 +434,8 @@ function renderSetelan() {
   return `<div class="card"><h2>Server</h2>
     <label>Alamat server (URL Web App Apps Script)</label><input data-bind="set:endpoint" value="${esc(s.endpoint)}" placeholder="https://script.google.com/macros/s/…/exec">
     <div class="grid" style="margin-top:8px"><div><label>PIN tim</label><input type="password" data-bind="set:pin" value="${esc(s.pin)}"></div><div><label>ID perangkat</label><input data-bind="set:device" value="${esc(s.device)}"></div></div>
-    <button class="sm" style="margin-top:8px" data-act="test-server">Tes koneksi</button>
+    <div class="btnrow" style="margin-top:8px"><button class="sm" data-act="test-server">Tes koneksi</button><button class="sm" data-act="copy-setup">Salin link pengaturan untuk tim</button></div>
+    <p class="muted">Link pengaturan berisi alamat server saja (tanpa PIN). Anggota tim cukup membuka link itu, lalu mengetik PIN.</p>
     <p class="muted">PIN hanya kode akses tim, bukan kata sandi pribadi. Disimpan di HP ini saja.</p></div>
   <div class="card"><h2>Tim & lokasi</h2>
     <label>Daftar nama anggota (satu per baris)</label><textarea id="namaTa">${esc(s.nama.join("\n"))}</textarea>
@@ -442,6 +449,10 @@ function renderSetelan() {
     <label class="chk"><input type="checkbox" data-bind="set:getar" ${s.getar ? "checked" : ""}>Getar (Android)</label>
     <label class="chk"><input type="checkbox" data-bind="set:wake" ${s.wake ? "checked" : ""}>Layar tetap menyala selama timer berjalan</label>
     <button class="sm" data-act="test-alarm" style="margin-top:6px">Tes bunyi & getar</button></div>
+  <div class="card"><h2>Tombol hitung kendaraan</h2>
+    <label>Kekuatan getar tiap ketukan</label><select data-bind="set:getarTally">${[["0", "Mati"], ["30", "Lemah"], ["60", "Sedang"], ["100", "Kuat"]].map(([v, t]) => `<option value="${v}" ${String(s.getarTally) === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+    <label class="chk" style="margin-top:8px"><input type="checkbox" data-bind="set:bunyiTally" ${s.bunyiTally ? "checked" : ""}>Bunyi klik tiap ketukan</label>
+    <button class="sm" data-act="test-tally" style="margin-top:6px">Coba getar ketukan</button></div>
   <div class="card muted" id="storeInfo">Versi ${APP_VERSION}. Data tersimpan di HP ini (IndexedDB)${Store.status.migrated ? "; data v0.1 sudah dipindahkan" : ""}${Store.status.persisted === false ? ". Browser belum mengizinkan penyimpanan permanen; ekspor JSON secara berkala." : "."}</div>`;
 }
 
@@ -563,7 +574,7 @@ document.addEventListener("click", async (ev) => {
     case "tr-lok": trLok = el.dataset.lok; render(); break;
     case "tr-seg": trSeg = el.dataset.seg; render(); break;
     case "tr-addseg": { const T = ensureTraffic(e.code, trLok), last = parseInt(T.segs[T.segs.length - 1].split("-")[1], 10); T.segs.push(`${last}-${last + 5}`); trSeg = T.segs[T.segs.length - 1]; touch(T); save(); render(); break; }
-    case "tally": { const T = ensureTraffic(e.code, trLok); T.log.push({ seg: trSeg, k: el.dataset.k, d: 1, t: Date.now() }); touch(T); save(); buzz(15); const sp = el.querySelector("span"); sp.textContent = +sp.textContent + 1; break; }
+    case "tally": { const T = ensureTraffic(e.code, trLok); T.log.push({ seg: trSeg, k: el.dataset.k, d: 1, t: Date.now() }); touch(T); save(); tallyFeedback(el); const sp = el.querySelector("span"); sp.textContent = +sp.textContent + 1; break; }
     case "tr-undo": { const T = ensureTraffic(e.code, trLok); for (let i = T.log.length - 1; i >= 0; i--) if (T.log[i].seg === trSeg) { T.log.splice(i, 1); break; } touch(T); save(); buzz([20, 40, 20]); render(); break; }
     case "speed": {
       const T = ensureTraffic(e.code, trLok);
@@ -603,6 +614,13 @@ document.addEventListener("click", async (ev) => {
       if (!confirm("Hapus SEMUA data di HP ini? Data di server tidak ikut terhapus.") || !confirm("Yakin? Data yang belum terkirim akan hilang.")) break;
       const keep = S.settings; S = defaultState(); S.settings = Object.assign(S.settings, { nama: keep.nama, titik: keep.titik, device: keep.device, endpoint: keep.endpoint, pin: keep.pin, ahLok: keep.ahLok, jarak: keep.jarak });
       await Store.fotoClear(); Sync.setState(S); save(); render(); break;
+    }
+    case "test-tally": tallyFeedback(el); break;
+    case "copy-setup": {
+      if (!S.settings.endpoint) { toast("Isi alamat server dulu"); break; }
+      const link = location.origin + location.pathname + "#server=" + encodeURIComponent(S.settings.endpoint);
+      try { await navigator.clipboard.writeText(link); toast("Link disalin. Kirim ke tim lewat chat pribadi/grup tim."); } catch (x) { prompt("Salin link ini:", link); }
+      break;
     }
     case "test-alarm": beep(2); buzz([200, 100, 200]); toast("Kalau tidak terdengar, cek volume dan mode senyap"); break;
   }
@@ -679,6 +697,17 @@ function updAH() {
     }
   } catch (e) { toast("Gagal membuka data: " + e.message); }
   if (!S.settings.cur.ev) S.settings.cur.ev = Object.keys(S.events).sort().pop() || "";
+  const applySetupHash = () => {
+    const hs = new URLSearchParams(location.hash.slice(1)).get("server");
+    if (!hs) return false;
+    history.replaceState(null, "", location.pathname);
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(hs)) { setTimeout(() => toast("Link pengaturan tidak valid"), 300); return false; }
+    S.settings.endpoint = hs; tab = "setelan"; Store.save(S);
+    setTimeout(() => toast("Alamat server terisi. Ketik PIN tim lalu tekan Tes koneksi."), 300);
+    return true;
+  };
+  applySetupHash();
+  window.addEventListener("hashchange", () => { if (applySetupHash()) render(); });
   Store.onSaved = () => renderHeader();
   Sync.init(S, records, () => { renderHeader(); if (tab === "data" && !document.activeElement.matches("input,textarea,select")) render(); });
   render();
