@@ -61,7 +61,13 @@ function collectorLok() { const l = tpl().airHujanLokasi; return lokList().inclu
 /* ---------- Editor template (host / mode lokal) ---------- */
 let tplEdit = null;
 function tplWork() { if (!tplEdit) tplEdit = clone(tpl()); return tplEdit; }
-function linesOf(arr) { return esc((arr || []).join("\n")); }
+function tplGet(path) { let o = tplEdit || tpl(); for (const p of path.split(".")) o = o == null ? o : o[/^\d+$/.test(p) ? +p : p]; return o; }
+/* Daftar pilihan bergaya "Anggota tim": chip dengan ✕ + kotak isi + Tambah (bisa banyak sekaligus dipisah koma). */
+function chipList(path, arr, ph) {
+  const a = arr || [];
+  return `<div class="chipedit">${a.length ? `<div class="chips">${a.map((x, i) => `<button data-act="tpl-chip-del" data-path="${path}" data-i="${i}" title="Hapus">${esc(x)} ✕</button>`).join("")}</div>` : `<p class="muted">Belum ada.</p>`}
+    <div class="btnrow"><input placeholder="${esc(ph || "Tambah pilihan (pisahkan koma untuk banyak)")}" style="flex:3"><button data-act="tpl-chip-add" data-path="${path}">Tambah</button></div></div>`;
+}
 function renderTemplateCard() {
   if (!canEditLists()) return `<div class="card"><h2>Template formulir</h2><p class="muted">Isian dan pilihan formulir diatur host proyek.</p></div>`;
   const t = tplEdit || tpl(), dirty = !!tplEdit;
@@ -69,7 +75,7 @@ function renderTemplateCard() {
   const fieldRow = (f, i, list) => `<div class="iv">
       <div class="grid"><div><label>Label</label><input data-tpl="${list}.${i}.label" value="${esc(f.label)}"></div>
       <div><label>Tipe</label><select data-tpl="${list}.${i}.tipe">${(list === "kondisi" ? ["pilihan", "multi", "teks", "angka"] : ["angka", "teks", "pilihan"]).map((x) => `<option ${x === f.tipe ? "selected" : ""}>${x}</option>`).join("")}</select></div></div>
-      ${f.tipe === "pilihan" || f.tipe === "multi" ? `<label style="margin-top:6px">Pilihan (satu per baris)</label><textarea data-tpl-lines="${list}.${i}.opsi">${linesOf(f.opsi)}</textarea>` : ""}
+      ${f.tipe === "pilihan" || f.tipe === "multi" ? `<label style="margin-top:6px">Pilihan</label>${chipList(`${list}.${i}.opsi`, f.opsi)}` : ""}
       ${list === "fieldInterval" && f.tipe === "angka" ? `<label class="chk"><input type="checkbox" data-tpl="${list}.${i}.stopwatch" ${f.stopwatch ? "checked" : ""}>Tombol stopwatch</label>` : ""}
       <div class="btnrow" style="margin-top:6px"><button class="sm" data-act="tpl-move" data-list="${list}" data-i="${i}" data-d="-1">↑</button><button class="sm" data-act="tpl-move" data-list="${list}" data-i="${i}" data-d="1">↓</button><button class="sm bad" data-act="tpl-del" data-list="${list}" data-i="${i}">Hapus</button></div></div>`;
   return `<div class="card"><h2>Template formulir</h2>
@@ -80,20 +86,20 @@ function renderTemplateCard() {
     <h3>Interval sampel</h3><p class="muted">Kode T + menit sejak runoff (mis. T05). Ketuk isian untuk memilih data yang dicatat di interval itu.</p>
     ${t.interval.map((iv, i) => `<div class="iv"><div class="btnrow"><input data-tpl="interval.${i}.kode" value="${esc(iv.kode)}" style="flex:2"><button class="sm bad" data-act="tpl-del" data-list="interval" data-i="${i}">Hapus</button></div>${fieldChips(iv, i)}</div>`).join("")}
     <div class="btnrow"><input id="tplNewIv" placeholder="mis. T25" style="flex:2"><button data-act="tpl-add-iv">+ Interval</button></div>
-    <label style="margin-top:8px">Interval lanjutan full-time (satu per baris)</label><textarea data-tpl-lines="intervalFT">${linesOf(t.intervalFT)}</textarea>
+    <label style="margin-top:8px">Interval lanjutan full-time</label>${chipList("intervalFT", t.intervalFT, "mis. T30, T40")}
     <label>Tambahan tiap tombol "+ interval" full-time (menit)</label><input inputmode="numeric" data-tpl="ftTambah" value="${esc(t.ftTambah)}">
     <h3>Data per interval</h3>
     ${t.fieldInterval.map((f, i) => fieldRow(f, i, "fieldInterval")).join("")}
     <div class="btnrow"><input id="tplNewF" placeholder="Nama isian baru" style="flex:2"><button data-act="tpl-add-f" data-list="fieldInterval">+ Isian</button></div>
     <label class="chk" style="margin-top:6px"><input type="checkbox" data-tpl="debit" ${t.debit ? "checked" : ""}>Hitung debit Q = V/t (butuh isian V dan t)</label>
-    <label style="margin-top:6px">Botol per interval (satu per baris)</label><textarea data-tpl-lines="botol">${linesOf(t.botol)}</textarea>
+    <label style="margin-top:6px">Botol per interval</label>${chipList("botol", t.botol, "mis. COD")}
     <h3>Kondisi lokasi</h3>
     ${t.kondisi.map((f, i) => fieldRow(f, i, "kondisi")).join("")}
     <div class="btnrow"><input id="tplNewK" placeholder="Nama kondisi baru" style="flex:2"><button data-act="tpl-add-f" data-list="kondisi">+ Kondisi</button></div>
-    <h3>Pilihan lain (satu per baris)</h3>
-    <label>Jenis insiden</label><textarea data-tpl-lines="insiden">${linesOf(t.insiden)}</textarea>
-    <label>Jenis foto</label><textarea data-tpl-lines="foto">${linesOf(t.foto)}</textarea>
-    <label>Alat field blank</label><textarea data-tpl-lines="alatFB">${linesOf(t.alatFB)}</textarea>
+    <h3>Pilihan lain</h3>
+    <label>Jenis insiden</label>${chipList("insiden", t.insiden)}
+    <label style="margin-top:8px">Jenis foto</label>${chipList("foto", t.foto)}
+    <label style="margin-top:8px">Alat field blank</label>${chipList("alatFB", t.alatFB)}
     <div class="btnrow" style="margin-top:10px">${dirty ? `<button class="pri" data-act="tpl-save">Simpan template</button><button data-act="tpl-cancel">Batal</button>` : ""}<button data-act="tpl-reset">Kembalikan ke template awal</button></div></div>`;
 }
 function tplSet(path, value) {
@@ -147,6 +153,18 @@ async function tplAction(act, el) {
     }
     case "tpl-del": { const t = tplWork(), list = el.dataset.list; if (list === "interval" && t.interval.length <= 1) { toast("Minimal satu interval"); return true; } t[list].splice(+el.dataset.i, 1); render(); return true; }
     case "tpl-move": { const t = tplWork()[el.dataset.list], i = +el.dataset.i, j = i + +el.dataset.d; if (j >= 0 && j < t.length) [t[i], t[j]] = [t[j], t[i]]; render(); return true; }
+    case "tpl-chip-add": {
+      const path = el.dataset.path, inp = el.closest(".chipedit").querySelector("input");
+      let items = (inp.value || "").split(",").map((x) => x.trim()).filter(Boolean);
+      if (!items.length) { toast("Isi dulu"); return true; }
+      if (path === "botol") items = items.map((x) => x.toUpperCase().replace(/[^A-Z0-9]/g, "")).filter(Boolean);
+      if (path === "intervalFT") { items = items.map((x) => x.toUpperCase()); if (items.some((x) => !/^T\d{1,4}$/.test(x))) { toast("Format: T + menit, mis. T30"); return true; } }
+      tplWork(); const cur = tplGet(path) || [];
+      tplSet(path, [...cur, ...items.filter((x) => !cur.includes(x))]);
+      if (path === "intervalFT") tplSet(path, tplGet(path).sort((a, b) => minOf(a) - minOf(b)));
+      render(); return true;
+    }
+    case "tpl-chip-del": { tplWork(); const path = el.dataset.path, cur = (tplGet(path) || []).slice(); cur.splice(+el.dataset.i, 1); tplSet(path, cur); render(); return true; }
     case "tpl-cancel": tplEdit = null; render(); return true;
     case "tpl-reset": if (confirm("Kembalikan semua isian ke template awal?")) { tplEdit = clone(DEFAULT_TEMPLATE); render(); } return true;
     case "tpl-save": {
@@ -162,3 +180,10 @@ async function tplAction(act, el) {
   }
   return false;
 }
+/* Enter di kotak isi = Tambah (daftar pilihan & anggota tim) */
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  const box = e.target.closest && e.target.closest(".chipedit");
+  if (box) { e.preventDefault(); box.querySelector('[data-act="tpl-chip-add"]').click(); return; }
+  if (e.target.id === "newName") { e.preventDefault(); const b = document.querySelector('[data-act="add-name"]'); if (b) b.click(); }
+});
