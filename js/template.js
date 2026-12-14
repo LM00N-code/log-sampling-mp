@@ -28,11 +28,26 @@ const DEFAULT_TEMPLATE = {
   insiden: ["Botol jatuh", "Botol pecah/bocor", "Botol terbuka lama", "Label lepas/luntur", "Botol cadangan dipakai", "Ganti sarung tangan", "Volume kurang", "Lainnya"],
   foto: ["Lokasi sebelum", "Lokasi saat", "Lokasi sesudah", "Arah aliran/catchment", "Botol & label", "Log sheet", "Insiden", "Lainnya"],
   alatFB: ["Scoop stainless", "Corong stainless", "Gayung", "Lainnya"],
+  kendaraan: [{ k: "MC", nama: "Motor", c: 0 }, { k: "LV", nama: "Mobil", c: 1 }, { k: "HV", nama: "Bus/truk", c: 2 }, { k: "O", nama: "Lainnya", c: 3 }],
 };
 const KARTU_NAMA = { fieldBlank: "Field blank", airHujan: "Air hujan", curahHujan: "Hitung curah hujan", video: "Video traffic", kondisi: "Kondisi lokasi", insiden: "Insiden", foto: "Foto" };
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const slug = (s) => String(s || "").normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s-]+/g, "_").replace(/^(\d)/, "_$1").slice(0, 30) || "isian";
 
+const KEND_MAX = 8;
+function kendCode(nama, used) { let c = String(nama || "").normalize("NFKD").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12) || "K"; if (/^\d/.test(c)) c = "K" + c; let x = c, i = 2; while (used.includes(x)) x = c + i++; return x; }
+function normKend(list) {
+  const def = clone(DEFAULT_TEMPLATE.kendaraan);
+  if (!Array.isArray(list) || !list.length) return def;
+  const out = [], usedC = [];
+  list.forEach((x) => {
+    const d = typeof x === "string" ? def.find((y) => y.k === x) || { k: x, nama: x } : x;
+    if (!d || !d.nama || out.length >= KEND_MAX || out.some((y) => y.k === d.k)) return;
+    out.push({ k: String(d.k), nama: String(d.nama), c: Number.isInteger(d.c) && d.c >= 0 && d.c < KEND_MAX ? d.c : -1 });
+  });
+  out.forEach((x) => { if (x.c < 0 || usedC.includes(x.c)) { x.c = [...Array(KEND_MAX).keys()].find((n) => !usedC.includes(n) && !out.some((y) => y !== x && y.c === n)); } usedC.push(x.c); });
+  return out.length ? out : def;
+}
 function normTpl(t) {
   const d = clone(DEFAULT_TEMPLATE);
   if (!t || typeof t !== "object") return d;
@@ -40,6 +55,7 @@ function normTpl(t) {
   o.kartu = Object.assign(clone(DEFAULT_TEMPLATE.kartu), (t && t.kartu) || {});
   ["interval", "intervalFT", "fieldInterval", "botol", "kondisi", "insiden", "foto", "alatFB"].forEach((k) => { if (!Array.isArray(o[k])) o[k] = clone(DEFAULT_TEMPLATE[k]); });
   if (!o.interval.length) o.interval = clone(DEFAULT_TEMPLATE.interval);
+  o.kendaraan = normKend(o.kendaraan);
   return o;
 }
 let _tplCache = null, _tplSrc = null;
@@ -96,6 +112,11 @@ function renderTemplateCard() {
     <h3>Kondisi lokasi</h3>
     ${t.kondisi.map((f, i) => fieldRow(f, i, "kondisi")).join("")}
     <div class="btnrow"><input id="tplNewK" placeholder="Kondisi baru" aria-label="Nama kondisi baru" style="flex:2"><button data-act="tpl-add-f" data-list="kondisi">Tambah</button></div>
+    <h3>Counting</h3>
+    <label>Kategori yang dihitung</label>
+    <div class="chipedit"><div class="chips">${t.kendaraan.map((x, i) => `<button data-act="tpl-kend-del" data-i="${i}" title="Hapus"><i class="sw c${x.c}"></i>${esc(x.nama)} ✕</button>`).join("")}</div>
+      ${t.kendaraan.length < KEND_MAX ? `<div class="btnrow"><input placeholder="mis. Angkot, Sepeda (pisahkan koma)" aria-label="Kategori baru" style="flex:3"><button data-act="tpl-kend-add">Tambah</button></div>` : `<p class="muted" style="margin:0">Maksimal ${KEND_MAX} kategori.</p>`}</div>
+    <p class="muted" style="margin:4px 0 0">Tiap anggota bisa memilih sendiri kategori mana yang ia hitung di HP-nya.</p>
     <h3>Pilihan</h3>
     <label>Insiden</label>${chipList("insiden", t.insiden)}
     <label style="margin-top:8px">Foto</label>${chipList("foto", t.foto)}
@@ -137,6 +158,23 @@ function tplValidate(t) {
 }
 async function tplAction(act, el) {
   switch (act) {
+    case "tpl-kend-add": {
+      const inp = el.closest(".chipedit").querySelector("input"), t = tplWork();
+      const names = (inp.value || "").split(",").map((x) => x.trim()).filter(Boolean);
+      if (!names.length) { toast("Isi dulu nama kategorinya"); return true; }
+      for (const nama of names) {
+        if (t.kendaraan.length >= KEND_MAX) { toast(`Maksimal ${KEND_MAX} kategori`); break; }
+        if (t.kendaraan.some((x) => x.nama.toLowerCase() === nama.toLowerCase())) continue;
+        const usedC = t.kendaraan.map((x) => x.c);
+        t.kendaraan.push({ k: kendCode(nama, t.kendaraan.map((x) => x.k)), nama, c: [...Array(KEND_MAX).keys()].find((n) => !usedC.includes(n)) });
+      }
+      render(); return true;
+    }
+    case "tpl-kend-del": {
+      const t = tplWork();
+      if (t.kendaraan.length === 1) { toast("Minimal satu kategori"); return true; }
+      t.kendaraan.splice(+el.dataset.i, 1); render(); return true;
+    }
     case "tpl-ivf": {
       const t = tplWork(), iv = t.interval[+el.dataset.i], f = el.dataset.f;
       let ids = Array.isArray(iv.fields) ? iv.fields.slice() : t.fieldInterval.map((x) => x.id);

@@ -1,6 +1,6 @@
 "use strict";
 /* ================= Konstanta ================= */
-const APP_VERSION = "0.6.3";
+const APP_VERSION = "0.7.0";
 const DEFAULT_LOKS = [{ kode: "LLT", titik: "JND03 (Jl. Juanda)", kontrol: false }, { kode: "LLR", titik: "Jl D", kontrol: false }, { kode: "K", titik: "Jl 7", kontrol: true }];
 const BASE_IV = ["T05", "T10", "T15", "T20"];
 const FT_IV = ["T30", "T40", "T55", "T70"];
@@ -18,7 +18,9 @@ const OPS = {
   foto: ["Lokasi sebelum", "Lokasi saat", "Lokasi sesudah", "Arah aliran/catchment", "Botol & label", "Log sheet", "Insiden", "Lainnya"],
   kend: ["MC", "LV", "HV", "O"],
 };
-const KEND_NAMA = { MC: "Motor", LV: "Mobil", HV: "Bus/truk", O: "Lainnya" };
+function kendList() { return tpl().kendaraan; }
+function kendName(k) { const x = kendList().find((y) => y.k === k) || DEFAULT_TEMPLATE.kendaraan.find((y) => y.k === k); return x ? x.nama : k; }
+function kendC(k) { const x = kendList().find((y) => y.k === k); return x ? x.c : 7; }
 const FOTO_STATUS = { LOCAL_ONLY: "hanya di HP", QUEUED: "menunggu", UPLOADING: "mengirim…", RETRY_WAIT: "dicoba lagi", COMPLETE: "terkirim", NEEDS_ATTENTION: "perlu dicek" };
 
 /* ================= State ================= */
@@ -91,7 +93,26 @@ function personSelect(bind, val) {
 }
 function lokKey(ev, lok) { return ev + "-" + lok; }
 function isFT(ev, lok) { const e = S.events[ev]; return !!e && e.jenis === "FT-" + lok; }
-function nextEventCode() { let n = 1; while (S.events["E" + pad(n)]) n++; return "E" + pad(n); }
+function projEventsCanEdit() { const p = S.settings.project; return canEditLists() || !!(p && !Array.isArray(p.events)); }
+function projEventList() {
+  const m = {}; ((S.settings.project && S.settings.project.events) || []).forEach((x) => { if (x && x.code) m[x.code] = x; });
+  Object.keys(S.events).forEach((c) => (m[c] = { code: c, jenis: S.events[c].jenis || "Reguler", tanggal: S.events[c].tanggal || "" }));
+  return Object.keys(m).sort().map((c) => m[c]);
+}
+async function pushProjEvents() { if (S.settings.project && S.settings.project.role === "host") await Sync.updateConfig({ events: projEventList() }); }
+function mergeProjEvents() {
+  const pe = S.settings.project && Array.isArray(S.settings.project.events) ? S.settings.project.events : null;
+  if (!pe || S.settings.project.role === "host") return;
+  let ch = false;
+  pe.forEach((x) => {
+    if (!x || !/^E\d{2,3}$/.test(x.code)) return;
+    const e = S.events[x.code];
+    if (!e) { S.events[x.code] = { code: x.code, jenis: x.jenis || "Reguler", tanggal: x.tanggal || "", status: "Berjalan", created: nowIso(), updated: nowIso() }; ch = true; }
+    else if (x.jenis && e.jenis !== x.jenis) { e.jenis = x.jenis; ch = true; }
+  });
+  if (ch) { if (!S.settings.cur.ev || !S.events[S.settings.cur.ev]) S.settings.cur.ev = pe[pe.length - 1].code; save(); }
+}
+function nextEventCode() { const pe = ((S.settings.project && S.settings.project.events) || []).map((x) => x.code); let n = 1; while (S.events["E" + pad(n)] || pe.includes("E" + pad(n))) n++; return "E" + pad(n); }
 function ivList(ev, lok) {
   const L = S.lokasi[lokKey(ev, lok)];
   const T = tpl();
@@ -129,7 +150,7 @@ const COLS = {
   field_blank: ["kode", "kode_event", "lokasi", "jam_dibuat", "volume_mL", "alat_dibilas", "catatan"],
   air_hujan: ["kode", "kode_event", "lokasi_collector", "jam_buka", "jam_tutup", "durasi_menit", "volume_aktual_mL", "alat", "diameter_cm", "luas_cm2", "curah_hujan_mm", "intensitas_mm_jam", "catatan"],
   insiden: ["kode_event", "lokasi", "jam", "kode_botol", "kejadian", "tindakan", "perangkat"],
-  traffic_5menit: ["kode_lokasi", "kode_event", "lokasi", "segmen_menit", "MC", "LV", "HV", "O", "total"],
+  get traffic_5menit() { return ["kode_lokasi", "kode_event", "lokasi", "segmen_menit", ...kendProj(), "total"]; },
   kecepatan: ["kode_lokasi", "kode_event", "lokasi", "jenis", "jarak_m", "waktu_detik", "kecepatan_km_jam"],
   foto: ["nama_file", "kode_event", "lokasi", "jenis", "jam", "lintang", "bujur", "status_kirim", "link"],
 };
@@ -141,8 +162,9 @@ function rain(a) {
   return { luas, menit: round(menit, 1), mm, inten };
 }
 function rainText(a) { const r = rain(a); return r.mm == null ? "Curah hujan: isi diameter dan volume" : `Luas ${fmtN(r.luas, 1)} cm² · curah hujan <b>${fmtN(r.mm, 2)} mm</b>${r.inten != null ? ` · intensitas <b>${fmtN(r.inten, 1)} mm/jam</b>` : ""}`; }
+function trCodes(T) { const ks = kendProj().slice(); T.log.forEach((x) => { if (!ks.includes(x.k)) ks.push(x.k); }); return ks; }
 function trCounts(T) {
-  const c = {}; T.segs.forEach((s) => (c[s] = { MC: 0, LV: 0, HV: 0, O: 0 }));
+  const ks = trCodes(T), c = {}; T.segs.forEach((s) => { c[s] = {}; ks.forEach((k) => (c[s][k] = 0)); });
   T.log.forEach((x) => { if (c[x.seg]) c[x.seg][x.k] += x.d; });
   return c;
 }
@@ -172,7 +194,8 @@ function records() {
   S.insiden.forEach((i) => add("insiden", i.id, { kode_event: i.ev, lokasi: i.lok, jam: fmtT(i.jam), kode_botol: i.kode, kejadian: i.jenis, tindakan: i.tindakan, perangkat: i.by }, i.jam));
   Object.values(S.traffic).forEach((T) => {
     const C = trCounts(T);
-    T.segs.forEach((s) => add("traffic_5menit", T.id + "|" + s, { kode_lokasi: T.id, kode_event: T.ev, lokasi: T.lok, segmen_menit: s, MC: C[s].MC, LV: C[s].LV, HV: C[s].HV, O: C[s].O, total: C[s].MC + C[s].LV + C[s].HV + C[s].O }, T.updated));
+    const did = {}; T.log.forEach((x) => (did[x.k] = true)); const codes = trCodes(T), all = kendProj().every((k) => did[k]);
+    T.segs.forEach((s) => { const row = { kode_lokasi: T.id, kode_event: T.ev, lokasi: T.lok, segmen_menit: s }; codes.forEach((k) => (row[k] = did[k] ? C[s][k] : "")); row.total = all ? codes.reduce((x, k) => x + C[s][k], 0) : ""; add("traffic_5menit", T.id + "|" + s, row, T.updated); });
     T.speeds.forEach((x) => add("kecepatan", x.id || uid(), { kode_lokasi: T.id, kode_event: T.ev, lokasi: T.lok, jenis: x.k, jarak_m: round(x.jarak, 2), waktu_detik: round(x.det, 2), kecepatan_km_jam: round(x.kmh, 1) }, T.updated));
   });
   return R;
@@ -274,7 +297,7 @@ function renderHeader() {
   $("#modeTxt").innerHTML = `<div class="sync"><span>${projTxt}</span><button class="dotchip" data-act="show-log"><i class="dot ${dot}"></i>${label}</button></div>`;
   $("#navProj").textContent = (pj ? pj.nama + " · " + pj.id : "Mode lokal");
   $("#navStatus").innerHTML = `<button class="dotchip" data-act="show-log" style="color:var(--tx)"><i class="dot ${dot}"></i>${label}</button><span class="code" style="color:var(--mut)">${esc(S.settings.device)}</span>`;
-  const TITLES = { lapangan: "Lapangan", event: "Event", traffic: "Traffic", data: "Data", pantau: "Pantau", setelan: "Setelan" };
+  const TITLES = { lapangan: "Lapangan", event: "Event", traffic: "Counting", data: "Data", pantau: "Pantau", setelan: "Setelan" };
   const ev = S.settings.cur.ev;
   $("#ctx").innerHTML = `<span class="t">${TITLES[tab] || ""}</span>${ev && (tab === "lapangan" || tab === "traffic") ? `<span class="s">/</span><span class="e">${esc(ev)} · ${esc(curLok())}</span>${lokInfo(curLok()).titik ? `<span class="pill">${esc(lokInfo(curLok()).titik)}</span>` : ""}` : ""}`;
   const dark = document.documentElement.dataset.theme === "dark";
@@ -294,7 +317,7 @@ function fieldInput(f, bind, val, extra) {
 }
 function renderLapangan() {
   const e = curEv();
-  if (!e) return `<div class="card empty">Belum ada event<br><br><button class="pri" data-act="new-event">Buat event</button></div>`;
+  if (!e) return projEventsCanEdit() ? `<div class="card empty">Belum ada event<br><br><button class="pri" data-act="new-event">Buat event</button></div>` : `<div class="card empty">Belum ada event. Event dibuat oleh host.</div>`;
   const T = tpl(), K = T.kartu;
   const lok = curLok(), L = ensureLok(e.code, lok), fb = ensureFB(e.code, lok), ft = isFT(e.code, lok);
   const collector = collectorLok(), holdAH = K.airHujan && collector === lok, ah = ensureAH(e.code), list = ivList(e.code, lok), pj = S.settings.project || {};
@@ -413,12 +436,12 @@ function renderEvent() {
   const e = curEv(), codes = Object.keys(S.events).sort();
   let h = `<div class="card"><h2>Daftar event</h2>`;
   h += codes.length ? `<table><tr><th>Kode</th><th>Jenis</th><th>Tanggal</th><th>Status</th></tr>${codes.map((c) => { const x = S.events[c]; return `<tr data-act="pick-event" data-ev="${c}" style="cursor:pointer"><td><b>${c}</b></td><td>${esc(x.jenis)}</td><td>${esc(x.tanggal)}</td><td>${esc(x.status)}</td></tr>`; }).join("")}</table>` : `<p class="muted">Belum ada event.</p>`;
-  h += `<button class="pri" style="margin-top:10px;width:100%" data-act="new-event">Event baru · ${nextEventCode()}</button>
-    </div>`;
+  h += projEventsCanEdit() ? `<button class="pri" style="margin-top:10px;width:100%" data-act="new-event">Event baru · ${nextEventCode()}</button>
+    </div>` : `<p class="muted" style="margin:8px 0 0">Event dibuat oleh host.</p></div>`;
   if (!e) return h;
   h += `<div class="card"><h2>Detail ${e.code}</h2>
     <div class="grid">
-      <div><label>Jenis event</label><select data-bind="ev:${e.code}:jenis">${opts(["Reguler", ...lokList().filter((l) => !isKontrol(l)).map((l) => "FT-" + l)].concat(e.jenis && e.jenis !== "Reguler" && !lokList().includes(e.jenis.slice(3)) ? [e.jenis] : []), e.jenis, false)}</select></div>
+      <div><label>Jenis event</label><select data-bind="ev:${e.code}:jenis" ${projEventsCanEdit() ? "" : "disabled"}>${opts(["Reguler", ...lokList().filter((l) => !isKontrol(l)).map((l) => "FT-" + l)].concat(e.jenis && e.jenis !== "Reguler" && !lokList().includes(e.jenis.slice(3)) ? [e.jenis] : []), e.jenis, false)}</select></div>
       <div><label>Tanggal</label><input type="date" data-bind="ev:${e.code}:tanggal" value="${esc(e.tanggal)}"></div>
       <div><label>Hujan mulai</label>${e.hujanMulai ? timeChip(e.hujanMulai, "ev:" + e.code + ":hujanMulai", e.hujanMulaiEdit) : `<button class="sm ok" data-act="stamp" data-target="ev:${e.code}:hujanMulai">Hujan mulai</button>`}</div>
       <div><label>Hujan berhenti</label>${e.hujanBerhenti ? timeChip(e.hujanBerhenti, "ev:" + e.code + ":hujanBerhenti", e.hujanBerhentiEdit) : `<button class="sm" data-act="stamp" data-target="ev:${e.code}:hujanBerhenti">Hujan berhenti</button>`}</div>
@@ -439,30 +462,53 @@ function renderEvent() {
 }
 
 /* ================= Tab: Traffic ================= */
-let trSeg = "0-5", trLok = "LLT", swSpeed = null;
+let trLok = "LLT", swSpeed = null;
+function trElapsed(T) { const c = T.clock || {}; return (c.acc || 0) + (c.start ? Date.now() - c.start : 0); }
+function trSegAt(ms) { const i = Math.floor(ms / 300000); return `${i * 5}-${i * 5 + 5}`; }
+function trEnsureSeg(T, seg) { const last = (s) => parseInt(s.split("-")[1], 10), want = last(seg); while (last(T.segs[T.segs.length - 1]) < want) { const l = last(T.segs[T.segs.length - 1]); T.segs.push(`${l}-${l + 5}`); } }
+function trStep() { return +S.settings.trStep || 1; }
+function kendProj() { return kendList().map((x) => x.k); }
+function trShown() { const h = S.settings.trHide || {}; return kendProj().filter((k) => !h[k]); }
+let trMenu = null;
+function trChart(T) {
+  const C0 = trCounts(T), shown = trShown(), K = trCodes(T).filter((k) => kendProj().includes(k) || T.segs.some((s) => C0[s][k] > 0)), C = C0, tot = (s) => K.reduce((a, k) => a + Math.max(0, C[s][k]), 0);
+  const segs = T.segs.filter((s, i) => i < 4 || T.segs.slice(i).some((x) => tot(x) > 0));
+  const max = Math.max(1, ...segs.map(tot)), totAll = {}; K.forEach((k) => (totAll[k] = segs.reduce((a, s) => a + Math.max(0, C[s][k]), 0)));
+  const grand = K.reduce((a, k) => a + totAll[k], 0), tot20 = segs.slice(0, 4).reduce((a, s) => a + tot(s), 0);
+  if (!grand) return `<p class="muted">Belum ada hitungan. Grafik muncul setelah kendaraan pertama dihitung.</p>`;
+  const cols = segs.map((s) => { const n = tot(s), tip = `${s} mnt: ` + K.map((k) => `${esc(kendName(k))} ${C[s][k]}`).join(", ") + ` (total ${n})`;
+    return `<div class="trcol" title="${tip}" aria-label="${tip}" role="img"><span class="v">${n || ""}</span><div class="bar" style="height:calc((100% - 18px) * ${(n / max).toFixed(4)})">${K.slice().reverse().map((k) => C[s][k] > 0 ? `<i class="c${kendC(k)}" style="flex:${C[s][k]}"></i>` : "").join("")}</div><span class="x">${s.replace("-", "–")}</span></div>`; }).join("");
+  const view = S.settings.trView === "line" ? "line" : "bar";
+  const W = 320, H = 170, pl = 8, pr = 8, pt = 14, pb = 22, n = segs.length, mx = Math.max(1, ...segs.flatMap((s) => K.map((k) => C[s][k]))), xs = (i) => pl + (n === 1 ? (W - pl - pr) / 2 : (i * (W - pl - pr)) / (n - 1)), ys = (v) => pt + (H - pt - pb) * (1 - Math.max(0, v) / mx);
+  const line = `<svg class="trline" viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik garis jumlah kendaraan per 5 menit"><line x1="${pl}" x2="${W - pr}" y1="${H - pb}" y2="${H - pb}" class="base"></line><text x="${pl}" y="10" class="ax">${mx}</text>
+    ${K.map((k) => `<polyline class="ln l${kendC(k)}" points="${segs.map((s, i) => `${xs(i).toFixed(1)},${ys(C[s][k]).toFixed(1)}`).join(" ")}"></polyline>${segs.map((s, i) => `<circle class="pt f${kendC(k)}" cx="${xs(i).toFixed(1)}" cy="${ys(C[s][k]).toFixed(1)}" r="4"><title>${esc(kendName(k))} ${s} mnt: ${C[s][k]}</title></circle>`).join("")}`).join("")}
+    ${segs.map((s, i) => `<text x="${xs(i).toFixed(1)}" y="${H - 6}" class="ax" text-anchor="${n > 1 && i === 0 ? "start" : n > 1 && i === n - 1 ? "end" : "middle"}">${s.replace("-", "–")}</text>`).join("")}</svg>`;
+  return `<div class="trhead"><div class="trlegend">${K.map((k) => `<span><i class="c${kendC(k)}"></i>${esc(kendName(k))}</span>`).join("")}</div>
+    <div class="chips seg" role="group" aria-label="Tampilan rekap"><button data-act="tr-view" data-v="bar" class="${view === "bar" ? "on" : ""}" aria-pressed="${view === "bar"}">Batang</button><button data-act="tr-view" data-v="line" class="${view === "line" ? "on" : ""}" aria-pressed="${view === "line"}">Garis</button></div></div>
+    ${view === "bar" ? `<div class="trchart" style="--n:${segs.length}">${cols}</div>` : line}
+    <table><tr><th>Jenis</th><th class="n">Jumlah</th><th class="n">%</th></tr>${K.map((k) => `<tr><td><i class="sw c${kendC(k)}"></i>${esc(kendName(k))}</td><td class="n">${totAll[k]}</td><td class="n">${fmtN((100 * totAll[k]) / grand, 1)}</td></tr>`).join("")}
+    <tr><td><b>Total</b></td><td class="n"><b>${grand}</b></td><td></td></tr>
+    <tr><td>Kendaraan/jam (0–20 mnt)</td><td class="n">${tot20 * 3}</td><td></td></tr></table>
+    <details><summary>Tabel per segmen</summary><div class="tscroll"><table><tr><th>Menit</th>${K.map((k) => `<th class="n">${esc(kendName(k))}</th>`).join("")}<th class="n">Total</th></tr>${segs.map((s) => `<tr><td>${s}</td>${K.map((k) => `<td class="n">${C[s][k]}</td>`).join("")}<td class="n"><b>${tot(s)}</b></td></tr>`).join("")}</table></div></details>`;
+}
+function trUpdate(T) {
+  const C = trCounts(T); trCodes(T).forEach((k) => { const b = document.querySelector(`[data-act="tally"][data-k="${k}"] span`); if (b) b.textContent = T.segs.reduce((a, s) => a + C[s][k], 0); });
+  const ch = $("#trChart"); if (ch) ch.innerHTML = trChart(T);
+}
 function renderTraffic() {
   const e = curEv();
   if (!e) return `<div class="card empty">Buat event dulu di tab Event.</div>`;
-  const T = ensureTraffic(e.code, trLok), C = trCounts(T);
-  if (!T.segs.includes(trSeg)) trSeg = T.segs[0];
-  const cur = C[trSeg], segTot = (s) => OPS.kend.reduce((a, k) => a + C[s][k], 0);
-  const tot20 = T.segs.slice(0, 4).reduce((a, s) => a + segTot(s), 0);
-  const totAll = { MC: 0, LV: 0, HV: 0, O: 0 }; T.segs.forEach((s) => OPS.kend.forEach((k) => (totAll[k] += C[s][k])));
-  const grand = OPS.kend.reduce((a, k) => a + totAll[k], 0), sp = T.speeds.map((x) => x.kmh);
+  const T = ensureTraffic(e.code, trLok), C = trCounts(T), run = !!(T.clock && T.clock.start), el = trElapsed(T), step = trStep();
+  const totK = (k) => T.segs.reduce((a, s) => a + C[s][k], 0);
   return `<div class="card"><h2>Hitung dari video ${e.code}</h2>
     <div class="chips">${lokList().map((l) => `<button data-act="tr-lok" data-lok="${l}" class="${l === trLok ? "on" : ""}">${l}</button>`).join("")}</div>
-    ${isKontrol(trLok) ? "" : ""}
-    <div class="chips">${T.segs.map((s) => `<button data-act="tr-seg" data-seg="${s}" class="${s === trSeg ? "on" : ""}">${s} mnt</button>`).join("")}<button data-act="tr-addseg">+</button></div>
-    <div class="tally">${OPS.kend.map((k) => `<button class="t-${k}" data-act="tally" data-k="${k}"><small>${KEND_NAMA[k]}</small>${k}<span>${cur[k]}</span></button>`).join("")}</div>
-    <div class="btnrow" style="margin-top:10px"><button data-act="tr-undo">Urungkan</button></div>
+    <div class="trclock"><div class="tl"><span class="lbl">Waktu video</span><b id="trClock">${fmtDur(el / 1000)}</b><span class="lbl" id="trSegLbl">Masuk segmen ${trSegAt(el).replace("-", "–")} mnt</span></div>
+      <div class="btnrow"><button class="sm" data-act="tr-reset" ${el ? "" : "disabled"}>Ulang</button><button class="${run ? "" : "pri"}" data-act="tr-clock">${run ? "Jeda" : el ? "Lanjut" : "Mulai"}</button></div></div>
+    <div class="trstep"><span class="muted">Per ketuk</span><div class="chips">${[1, 2, 5].map((n) => `<button data-act="tr-step" data-n="${n}" class="${n === step ? "on" : ""}">+${n}</button>`).join("")}</div></div>
+    <div class="tally n${trShown().length}">${trShown().map((k) => `<div class="tcell"><button class="tk${kendC(k)}" data-act="tally" data-k="${k}">${esc(kendName(k))}<span>${totK(k)}</span></button><button class="tmenu" data-act="tr-menu" data-k="${k}" aria-label="Pilihan ${esc(kendName(k))}" aria-expanded="${trMenu === k}" aria-haspopup="true">${ic("more_vert", "sm")}</button>${trMenu === k ? `<div class="tpop" role="menu"><button role="menuitem" data-act="tally-minus" data-k="${k}">Kurangi ${step}</button><button role="menuitem" data-act="tr-hide" data-k="${k}">Sembunyikan ${esc(kendName(k))}</button></div>` : ""}</div>`).join("")}</div>
+    ${trShown().length < kendProj().length ? `<p class="trhidden"><span class="muted">Tidak dihitung di HP ini: ${kendProj().filter((k) => !trShown().includes(k)).map((k) => kendName(k)).join(", ")}</span> <button class="sm" data-act="tr-showall">Tampilkan semua</button></p>` : ""}
   </div>
-  <div class="card"><h2>Rekap ${trLok}</h2>
-    <table><tr><th>Segmen</th>${OPS.kend.map((k) => `<th class="n">${k}</th>`).join("")}<th class="n">Total</th></tr>
-    ${T.segs.map((s) => `<tr><td>${s}</td>${OPS.kend.map((k) => `<td class="n">${C[s][k]}</td>`).join("")}<td class="n"><b>${segTot(s)}</b></td></tr>`).join("")}
-    <tr><td><b>Total</b></td>${OPS.kend.map((k) => `<td class="n"><b>${totAll[k]}</b></td>`).join("")}<td class="n"><b>${grand}</b></td></tr>
-    <tr><td>Komposisi</td>${OPS.kend.map((k) => `<td class="n">${grand ? fmtN((100 * totAll[k]) / grand, 1) + "%" : ""}</td>`).join("")}<td></td></tr></table>
-    <p><span class="muted">Kendaraan/jam (0–20 mnt)</span> <b class="code">${tot20 * 3}</b></p>
-  </div>
+  <div class="card"><h2>Rekap ${trLok}</h2><div id="trChart" class="trwrap">${trChart(T)}</div></div>
 `;
 }
 
@@ -545,6 +591,12 @@ function renderOnboard() {
   return h;
 }
 let lokEdit = null;
+async function saveLokEdit() {
+  if (!lokEdit) return;
+  if (S.settings.project) await Sync.updateConfig({ lokasi: lokEdit }); else S.settings.lokasiList = lokEdit;
+  lokEdit = null; if (!lokList().includes(curLok())) S.settings.cur.lok = lokList()[0];
+  save();
+}
 function showLog() {
   const st = Sync.status, on = Sync.enabled();
   const probs = S.foto.filter((f) => !f.remote && f.status !== "COMPLETE" && f.status !== "LOCAL_ONLY");
@@ -574,6 +626,7 @@ function renderLokasiCard() {
   return `<div class="card"><h2>Lokasi</h2>
     <table><tr><th>Kode</th><th>Titik</th><th>Kontrol</th>${edit ? "<th></th>" : ""}</tr>
     ${list.map((x, i) => `<tr><td class="code">${esc(x.kode)}</td><td>${edit ? `<input data-lok-i="${i}" data-lok-f="titik" value="${esc(x.titik)}" aria-label="Titik ${esc(x.kode)}">` : esc(x.titik)}</td><td>${edit ? `<input type="checkbox" data-lok-i="${i}" data-lok-f="kontrol" ${x.kontrol ? "checked" : ""} aria-label="${esc(x.kode)} lokasi kontrol">` : x.kontrol ? "ya" : ""}</td>${edit ? `<td><button class="sm" data-act="lok-del" data-i="${i}">✕</button></td>` : ""}</tr>`).join("")}</table>
+    <div class="ahlok"><span>Penampung air hujan</span>${edit ? `<div class="chips" role="group" aria-label="Lokasi penampung air hujan">${(lokEdit || lokDefs()).map((x) => x.kode).map((l) => `<button data-act="ah-lok" data-lok="${esc(l)}" class="${l === collectorLok() ? "on" : ""}" aria-pressed="${l === collectorLok()}">${esc(l)}</button>`).join("")}</div>` : `<b>${esc(collectorLok())}</b>`}</div>
     ${edit ? `<div class="grid3" style="margin-top:8px"><input id="newLokKode" placeholder="Kode" aria-label="Kode lokasi" autocapitalize="characters"><input id="newLokTitik" placeholder="Titik" aria-label="Nama titik"><label class="chk"><input type="checkbox" id="newLokKontrol">Kontrol</label></div>
       <div class="btnrow" style="margin-top:6px"><button data-act="lok-add">Tambah</button>${lokEdit ? `<button class="pri" data-act="lok-save">Simpan${S.settings.project ? " ke proyek" : ""}</button><button data-act="lok-cancel">Batal</button>` : ""}</div>
       `
@@ -649,6 +702,7 @@ function applyCollapse() {
   });
 }
 document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && trMenu) { const k = trMenu; trMenu = null; render(); const b = $(`[data-act="tr-menu"][data-k="${k}"]`); if (b) b.focus(); return; }
   const h = ev.target.closest && ev.target.closest("#app .card.foldable > h2");
   if (h && ev.target === h && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); h.click(); }
 });
@@ -666,6 +720,7 @@ function linkLabels() {
 }
 function needsOnboard() { return !S.settings.project && !S.settings.localMode; }
 function render() {
+  mergeProjEvents();
   renderHeader();
   const map = { lapangan: renderLapangan, event: renderEvent, traffic: renderTraffic, data: renderData, setelan: renderSetelan, pantau: renderPantau };
   document.body.classList.toggle("onboard", needsOnboard());
@@ -706,6 +761,7 @@ document.addEventListener("change", (ev) => {
   if (b) {
     applyBind(el, b);
     if (/^ev:.*:jenis$/.test(b) || /^set:(ahLok|titik|endpoint|pin)/.test(b)) render();
+    if (/^ev:.*:jenis$/.test(b)) pushProjEvents().catch((x) => toast("Jenis event belum terkirim ke tim: " + x.message));
     return;
   }
   if (el.dataset.act === "kond") {
@@ -756,8 +812,11 @@ document.addEventListener("click", async (ev) => {
   if (el.tagName === "A") ev.preventDefault();
   switch (act) {
     case "new-event": {
+      if (!projEventsCanEdit()) { toast("Event dibuat oleh host"); break; }
       const code = nextEventCode();
       S.events[code] = { code, jenis: "Reguler", tanggal: fmtD(nowIso()), status: "Berjalan", created: nowIso(), updated: nowIso() };
+      el.disabled = true;
+      try { await pushProjEvents(); } catch (x) { delete S.events[code]; el.disabled = false; toast("Gagal membuat event: " + x.message); break; }
       S.settings.cur.ev = code; save(); tab = "event"; render(); toast(code + " dibuat"); break;
     }
     case "pick-event": S.settings.cur.ev = el.dataset.ev; save(); render(); break;
@@ -807,10 +866,27 @@ document.addEventListener("click", async (ev) => {
       break;
     }
     case "tr-lok": trLok = el.dataset.lok; render(); break;
-    case "tr-seg": trSeg = el.dataset.seg; render(); break;
-    case "tr-addseg": { const T = ensureTraffic(e.code, trLok), last = parseInt(T.segs[T.segs.length - 1].split("-")[1], 10); T.segs.push(`${last}-${last + 5}`); trSeg = T.segs[T.segs.length - 1]; touch(T); save(); render(); break; }
-    case "tally": { const T = ensureTraffic(e.code, trLok); T.log.push({ seg: trSeg, k: el.dataset.k, d: 1, t: Date.now() }); touch(T); save(); tallyFeedback(el); const sp = el.querySelector("span"); sp.textContent = +sp.textContent + 1; break; }
-    case "tr-undo": { const T = ensureTraffic(e.code, trLok); for (let i = T.log.length - 1; i >= 0; i--) if (T.log[i].seg === trSeg) { T.log.splice(i, 1); break; } touch(T); save(); buzz([20, 40, 20]); render(); break; }
+    case "tr-clock": { const T = ensureTraffic(e.code, trLok), c = T.clock || (T.clock = { acc: 0, start: null }); if (c.start) { c.acc += Date.now() - c.start; c.start = null; } else c.start = Date.now(); touch(T); save(); render(); break; }
+    case "tr-reset": { const T = ensureTraffic(e.code, trLok); if (confirm("Kembalikan waktu video ke 00:00? Hitungan yang sudah ada tidak dihapus.")) { T.clock = { acc: 0, start: null }; touch(T); save(); render(); } break; }
+    case "tr-menu": trMenu = trMenu === el.dataset.k ? null : el.dataset.k; render(); { const p = $(".tpop button"); if (p) p.focus(); } break;
+    case "tr-hide": { const h = S.settings.trHide || (S.settings.trHide = {}); h[el.dataset.k] = true; if (!trShown().length) delete h[el.dataset.k]; trMenu = null; save(); render(); break; }
+    case "tr-showall": S.settings.trHide = {}; save(); render(); break;
+    case "ah-lok": {
+      if (!canEditLists()) break;
+      const l = el.dataset.lok; if (l === collectorLok()) break;
+      el.disabled = true;
+      try { await saveLokEdit(); const t = clone(tpl()); t.airHujanLokasi = l; if (S.settings.project) await Sync.updateConfig({ template: t }); else S.settings.template = t; if (tplEdit) tplEdit.airHujanLokasi = l; _tplCache = null; save(); render(); toast(`Air hujan & curah hujan dicatat di ${l}`); }
+      catch (x) { el.disabled = false; toast(x.message); }
+      break;
+    }
+    case "tr-view": S.settings.trView = el.dataset.v; save(); { const e2 = curEv(); if (e2) trUpdate(ensureTraffic(e2.code, trLok)); } break;
+    case "tr-step": S.settings.trStep = +el.dataset.n; save(); render(); break;
+    case "tally": { const T = ensureTraffic(e.code, trLok), seg = trSegAt(trElapsed(T)); trEnsureSeg(T, seg); T.log.push({ seg, k: el.dataset.k, d: trStep(), t: Date.now() }); touch(T); save(); tallyFeedback(el); trUpdate(T); break; }
+    case "tally-minus": { const T = ensureTraffic(e.code, trLok), k = el.dataset.k, C = trCounts(T), cur = trSegAt(trElapsed(T));
+      const i0 = Math.max(T.segs.indexOf(cur), T.segs.length - 1); let seg = null;
+      for (let i = Math.min(i0, T.segs.length - 1); i >= 0; i--) if (C[T.segs[i]][k] > 0) { seg = T.segs[i]; break; }
+      if (!seg) { trMenu = null; render(); toast(`${esc(kendName(k))} masih 0`); break; }
+      T.log.push({ seg, k, d: -Math.min(trStep(), C[seg][k]), t: Date.now() }); touch(T); save(); buzz([20, 40, 20]); trMenu = null; render(); toast(`${esc(kendName(k))} −${-T.log[T.log.length - 1].d} (${seg} mnt)`); break; }
     case "speed": {
       const T = ensureTraffic(e.code, trLok);
       if (!swSpeed) swSpeed = Date.now();
@@ -886,11 +962,7 @@ document.addEventListener("click", async (ev) => {
     case "lok-cancel": lokEdit = null; render(); break;
     case "lok-save": {
       el.disabled = true;
-      try {
-        if (S.settings.project) await Sync.updateConfig({ lokasi: lokEdit }); else S.settings.lokasiList = lokEdit;
-        lokEdit = null; if (!lokList().includes(curLok())) S.settings.cur.lok = lokList()[0];
-        save(); render(); toast("Daftar lokasi tersimpan");
-      } catch (x) { toast(x.message); el.disabled = false; }
+      try { await saveLokEdit(); render(); toast("Daftar lokasi tersimpan"); } catch (x) { toast(x.message); el.disabled = false; }
       break;
     }
     case "ob-open": S.settings.localMode = false; render(); break;
@@ -991,10 +1063,12 @@ $("#importInput").addEventListener("change", async (ev) => {
 const fired = new Set();
 function tick() {
   const bar = $("#timerbar"), e = curEv(), L = e ? S.lokasi[lokKey(e.code, curLok())] : null;
+  const trc = $("#trClock"); if (trc && e) { const T = S.traffic[e.code + "-" + trLok] || ensureTraffic(e.code, trLok), ms = trElapsed(T); trc.textContent = fmtDur(ms / 1000); const sl = $("#trSegLbl"); if (sl) sl.textContent = `Masuk segmen ${trSegAt(ms).replace("-", "–")} mnt`; }
   const running = L && L.runoffMulai && !L.runoffBerhenti;
   if (!running) { bar.style.display = "none"; wantWake(false); updAH(); return; }
   wantWake(true);
-  const el = (Date.now() - new Date(L.runoffMulai)) / 1000, list = ivList(e.code, curLok()), next = list.find((c) => !L.intervals[c].aktual);
+  ensureLok(e.code, curLok());
+  const el = (Date.now() - new Date(L.runoffMulai)) / 1000, list = ivList(e.code, curLok()), next = list.find((c) => !(L.intervals[c] || {}).aktual);
   let sub = "Semua interval terambil", cls = "";
   if (next) {
     const rem = minOf(next) * 60 - el;

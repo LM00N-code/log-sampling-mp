@@ -9,9 +9,9 @@
  * Script Properties: CONFIG_ID (dibuat setup), MAX_PROJECTS (opsional, default 30).
  */
 
-var VERSION = 3;
+var VERSION = 4;
 var CONFIG_HEADER = ['id', 'nama', 'folder_id', 'spreadsheet_id', 'foto_folder_id', 'video_folder_id', 'salt', 'pin_tim_hash', 'pin_host_hash',
-  'izin_foto', 'izin_video', 'video_max_mb', 'link_video_luar', 'aktif', 'dibuat', 'perangkat_pembuat', 'catatan', 'lokasi_json', 'tim_json', 'opsi_json', 'template_json'];
+  'izin_foto', 'izin_video', 'video_max_mb', 'link_video_luar', 'aktif', 'dibuat', 'perangkat_pembuat', 'catatan', 'lokasi_json', 'tim_json', 'opsi_json', 'template_json', 'events_json'];
 var LOK_RE = /^[A-Z0-9]{1,8}$/;
 var META = ['kunci', 'diperbarui_lokal', 'diterima_server', 'perangkat', 'dihapus'];
 var ID_RE = /^[A-Z0-9][A-Z0-9-]{2,23}$/;
@@ -153,6 +153,13 @@ function updateConfig_(p, c) {
       if (c.template === null) cur.template_json = '';
       else { var tj = JSON.stringify(c.template); if (typeof c.template !== 'object' || Array.isArray(c.template) || tj.length > 40000) return { ok: false, error: 'BAD_TEMPLATE' }; cur.template_json = tj; }
     }
+    if ('events' in c) {
+      var E = c.events;
+      if (!Array.isArray(E) || E.length > 100) return { ok: false, error: 'BAD_EVENTS' };
+      E = E.map(function (x) { return { code: String(x.code || '').trim().toUpperCase(), jenis: String(x.jenis || 'Reguler').slice(0, 20), tanggal: String(x.tanggal || '').slice(0, 20) }; });
+      for (var j = 0; j < E.length; j++) if (!/^E\d{2,3}$/.test(E[j].code)) return { ok: false, error: 'BAD_EVENTS' };
+      cur.events_json = JSON.stringify(E);
+    }
     if ('tim' in c) {
       var T = Array.isArray(c.tim) ? c.tim.map(function (x) { return String(x || '').trim().slice(0, 40); }).filter(String) : null;
       if (!T || T.length > 60) return { ok: false, error: 'BAD_TIM' };
@@ -170,7 +177,7 @@ function updateConfig_(p, c) {
 
 function publicProject_(p, role) {
   var o = { id: p.id, nama: p.nama, izin_foto: p.izin_foto === 'ya', izin_video: p.izin_video === 'ya', video_max_mb: Number(p.video_max_mb) || 1024, link_video_luar: p.link_video_luar || '',
-    lokasi: parse_(p.lokasi_json), tim: parse_(p.tim_json) || [], tampil_video: (parse_(p.opsi_json) || {}).tampil_video !== false, template: parse_(p.template_json) };
+    lokasi: parse_(p.lokasi_json), tim: parse_(p.tim_json) || [], tampil_video: (parse_(p.opsi_json) || {}).tampil_video !== false, template: parse_(p.template_json), events: parse_(p.events_json) || [] };
   if (role === 'host') { o.spreadsheetUrl = 'https://docs.google.com/spreadsheets/d/' + p.spreadsheet_id; o.folderUrl = 'https://drive.google.com/drive/folders/' + p.folder_id; }
   return o;
 }
