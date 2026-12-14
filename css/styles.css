@@ -165,6 +165,8 @@ nav button[hidden]{display:none}
 .trclock{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:var(--r-md);background:var(--s)}
 .trclock .tl{display:flex;flex-direction:column;min-width:0}.trclock .lbl{font-size:0.75rem;color:var(--mut)}
 #trClock{font:600 1.75rem/1.15 var(--mono);font-variant-numeric:tabular-nums}
+.trbtns{display:flex;gap:8px;flex-shrink:0}
+.icbtn{width:48px;height:48px;padding:0;border-radius:999px}.icbtn .ic{width:24px;height:24px}
 .trstep{display:flex;align-items:center;justify-content:space-between;gap:12px}
 :root,[data-theme=light]{--v0:#257de0;--v1:#f47230;--v2:#00b894;--v3:#f2a600;--v4:#ee7fac;--v5:#008a17;--v6:#6a4ce2;--v7:#ec4647}
 [data-theme=dark]{--v0:#338ced;--v1:#e76624;--v2:#00a888;--v3:#d28e05;--v4:#e24d8b;--v5:#0aac23;--v6:#9887ef;--v7:#eb6263}

@@ -1,6 +1,6 @@
 "use strict";
 /* ================= Konstanta ================= */
-const APP_VERSION = "0.7.0";
+const APP_VERSION = "0.7.1";
 const DEFAULT_LOKS = [{ kode: "LLT", titik: "JND03 (Jl. Juanda)", kontrol: false }, { kode: "LLR", titik: "Jl D", kontrol: false }, { kode: "K", titik: "Jl 7", kontrol: true }];
 const BASE_IV = ["T05", "T10", "T15", "T20"];
 const FT_IV = ["T30", "T40", "T55", "T70"];
@@ -144,7 +144,7 @@ function targetIso(L, c) { return L.runoffMulai ? new Date(new Date(L.runoffMula
 
 /* ================= Tabel (sumber tunggal untuk CSV dan sinkronisasi) ================= */
 const COLS = {
-  event: ["kode_event", "jenis", "tanggal", "jam_hujan_mulai", "jam_hujan_berhenti", "kondisi_hujan", "ADD_hari", "koordinator", "status", "catatan"],
+  event: ["kode_event", "jenis", "tanggal", "jam_hujan_mulai", "jam_hujan_berhenti", "kondisi_hujan", "ADD_hari", "status", "catatan"],
   lokasi: ["kode_lokasi", "kode_event", "lokasi", "titik", "petugas_sampel", "petugas_data", "lintang", "bujur", "akurasi_m", "jam_runoff_mulai", "jam_runoff_berhenti", "kondisi_aliran", "kondisi_permukaan", "kondisi_traffic", "verifikasi_catchment", "ada_kendaraan_kontrol", "nama_file_video", "jam_video_mulai", "jam_video_selesai", "status_video", "link_video", "catatan"],
   interval: ["kode_sampel_MP", "kode_sampel_TSS", "kode_event", "lokasi", "interval", "jam_target", "jam_aktual", "jam_diedit", "pH", "EC_uS_cm", "turbidity_NTU", "V_L", "t_detik", "Q_L_detik", "botol_MP", "botol_TSS", "catatan"],
   field_blank: ["kode", "kode_event", "lokasi", "jam_dibuat", "volume_mL", "alat_dibilas", "catatan"],
@@ -175,7 +175,7 @@ function kondisiRow(L) {
 }
 function records() {
   const R = [], add = (table, key, row, updated) => R.push({ table, key, row, updated: updated || "" });
-  Object.values(S.events).forEach((e) => add("event", e.code, { kode_event: e.code, jenis: e.jenis, tanggal: e.tanggal, jam_hujan_mulai: fmtT(e.hujanMulai), jam_hujan_berhenti: fmtT(e.hujanBerhenti), kondisi_hujan: e.hujan, ADD_hari: num(e.add), koordinator: e.koordinator, status: e.status, catatan: e.catatan }, e.updated));
+  Object.values(S.events).forEach((e) => add("event", e.code, { kode_event: e.code, jenis: e.jenis, tanggal: e.tanggal, jam_hujan_mulai: fmtT(e.hujanMulai), jam_hujan_berhenti: fmtT(e.hujanBerhenti), kondisi_hujan: e.hujan, ADD_hari: num(e.add), status: e.status, catatan: e.catatan }, e.updated));
   Object.values(S.lokasi).forEach((L) => {
     add("lokasi", L.id, { kode_lokasi: L.id, kode_event: L.ev, lokasi: L.lok, titik: lokInfo(L.lok).titik, petugas_sampel: L.petSampel, petugas_data: L.petData, lintang: L.gps ? L.gps.lat : null, bujur: L.gps ? L.gps.lon : null, akurasi_m: L.gps ? L.gps.acc : null, jam_runoff_mulai: fmtT(L.runoffMulai), jam_runoff_berhenti: fmtT(L.runoffBerhenti), ada_kendaraan_kontrol: isKontrol(L.lok) ? (L.adaKendaraan ? "ya" : "tidak") : "", nama_file_video: isKontrol(L.lok) ? "" : videoName(L.ev, L.lok), jam_video_mulai: fmtT(L.vidMulai), jam_video_selesai: fmtT(L.vidSelesai), status_video: isKontrol(L.lok) ? "" : L.video, link_video: L.link, ...kondisiRow(L) }, L.updated);
     ivList(L.ev, L.lok).forEach((c) => {
@@ -331,8 +331,8 @@ function renderLapangan() {
     </div>
     <div class="btnrow" style="padding-top:12px;border-top:1px solid var(--bd)"><div class="muted code" style="flex:2">${L.gps ? `${L.gps.lat.toFixed(6)}, ${L.gps.lon.toFixed(6)} ±${L.gps.acc} m` : "GPS belum diambil"}</div><button data-act="gps">${ic("my_location", "sm")}Ambil GPS</button></div>
   </div>`;
-  h += `<div class="card"><h2>Runoff<span class="mono muted" style="margin-left:auto;font-weight:500" id="runoffClock">${L.runoffMulai ? fmtDur(((L.runoffBerhenti ? new Date(L.runoffBerhenti) : Date.now()) - new Date(L.runoffMulai)) / 1000) : "00:00"}</span></h2>`;
-  if (!L.runoffMulai) h += `<button class="ok big" data-act="runoff-start">${ic("play_arrow")}Runoff mulai</button>`;
+  h += `<div class="card"><h2>Sampling<span class="mono muted" style="margin-left:auto;font-weight:500" id="runoffClock">${L.runoffMulai ? fmtDur(((L.runoffBerhenti ? new Date(L.runoffBerhenti) : Date.now()) - new Date(L.runoffMulai)) / 1000) : "00:00"}</span></h2>`;
+  if (!L.runoffMulai) h += `<button class="ok big" data-act="runoff-start">${ic("play_arrow")}Mulai sampling</button>`;
   else h += `<div class="btnrow"><div>Mulai ${timeChip(L.runoffMulai, "lokasi:" + L.id + ":runoffMulai", L.runoffMulaiEdit)}</div><div>Berhenti ${L.runoffBerhenti ? timeChip(L.runoffBerhenti, "lokasi:" + L.id + ":runoffBerhenti", L.runoffBerhentiEdit) : `<button class="sm" data-act="stamp" data-target="lokasi:${L.id}:runoffBerhenti">Berhenti</button>`}</div></div>`;
   h += `</div>`;
   if (K.fieldBlank) h += `<div class="card"><h2>Field blank</h2>
@@ -447,13 +447,12 @@ function renderEvent() {
       <div><label>Hujan berhenti</label>${e.hujanBerhenti ? timeChip(e.hujanBerhenti, "ev:" + e.code + ":hujanBerhenti", e.hujanBerhentiEdit) : `<button class="sm" data-act="stamp" data-target="ev:${e.code}:hujanBerhenti">Hujan berhenti</button>`}</div>
       <div><label>Kondisi hujan</label><select data-bind="ev:${e.code}:hujan">${opts(OPS.hujan, e.hujan)}</select></div>
       <div><label>ADD (hari kering)</label><input inputmode="decimal" data-bind="ev:${e.code}:add" value="${esc(e.add)}"></div>
-      <div><label>Koordinator</label>${personSelect(`ev:${e.code}:koordinator`, e.koordinator)}</div>
       <div><label>Status event</label><select data-bind="ev:${e.code}:status">${opts(OPS.statusEvent, e.status, false)}</select></div>
     </div>
     ${S.ah[e.code + "-AH"] && rain(S.ah[e.code + "-AH"]).mm != null ? `<p style="margin-top:8px">${rainText(S.ah[e.code + "-AH"])}</p>` : ""}
     <label style="margin-top:8px">Catatan event</label><textarea data-bind="ev:${e.code}:catatan">${esc(e.catatan)}</textarea>
   </div>`;
-  h += `<div class="card"><h2>Status lokasi</h2><table><tr><th>Lokasi</th><th>Runoff</th><th class="n">Botol</th><th>FB</th></tr>${lokList().map((l) => {
+  h += `<div class="card"><h2>Status lokasi</h2><table><tr><th>Lokasi</th><th>Sampling</th><th class="n">Botol</th><th>FB</th></tr>${lokList().map((l) => {
     const L = S.lokasi[lokKey(e.code, l)], fb = S.fb[`${e.code}-FB-${l}`], list = ivList(e.code, l);
     const done = L ? list.filter((c) => L.intervals[c] && L.intervals[c].aktual).length : 0;
     return `<tr><td><b>${l}</b></td><td>${L && L.runoffMulai ? fmtHM(L.runoffMulai) : "–"}</td><td class="n">${done}/${list.length}</td><td>${fb && fb.jam ? "✔" : "–"}</td></tr>`;
@@ -503,7 +502,7 @@ function renderTraffic() {
   return `<div class="card"><h2>Hitung dari video ${e.code}</h2>
     <div class="chips">${lokList().map((l) => `<button data-act="tr-lok" data-lok="${l}" class="${l === trLok ? "on" : ""}">${l}</button>`).join("")}</div>
     <div class="trclock"><div class="tl"><span class="lbl">Waktu video</span><b id="trClock">${fmtDur(el / 1000)}</b><span class="lbl" id="trSegLbl">Masuk segmen ${trSegAt(el).replace("-", "–")} mnt</span></div>
-      <div class="btnrow"><button class="sm" data-act="tr-reset" ${el ? "" : "disabled"}>Ulang</button><button class="${run ? "" : "pri"}" data-act="tr-clock">${run ? "Jeda" : el ? "Lanjut" : "Mulai"}</button></div></div>
+      <div class="trbtns"><button class="icbtn ${run ? "" : "pri"}" data-act="tr-clock" aria-label="${run ? "Jeda" : el ? "Lanjut" : "Mulai"} waktu video">${ic(run ? "pause" : "play_arrow")}</button><button class="icbtn" data-act="tr-reset" aria-label="Stop, kembali ke 00:00" ${el ? "" : "disabled"}>${ic("stop")}</button></div></div>
     <div class="trstep"><span class="muted">Per ketuk</span><div class="chips">${[1, 2, 5].map((n) => `<button data-act="tr-step" data-n="${n}" class="${n === step ? "on" : ""}">+${n}</button>`).join("")}</div></div>
     <div class="tally n${trShown().length}">${trShown().map((k) => `<div class="tcell"><button class="tk${kendC(k)}" data-act="tally" data-k="${k}">${esc(kendName(k))}<span>${totK(k)}</span></button><button class="tmenu" data-act="tr-menu" data-k="${k}" aria-label="Pilihan ${esc(kendName(k))}" aria-expanded="${trMenu === k}" aria-haspopup="true">${ic("more_vert", "sm")}</button>${trMenu === k ? `<div class="tpop" role="menu"><button role="menuitem" data-act="tally-minus" data-k="${k}">Kurangi ${step}</button><button role="menuitem" data-act="tr-hide" data-k="${k}">Sembunyikan ${esc(kendName(k))}</button></div>` : ""}</div>`).join("")}</div>
     ${trShown().length < kendProj().length ? `<p class="trhidden"><span class="muted">Tidak dihitung di HP ini: ${kendProj().filter((k) => !trShown().includes(k)).map((k) => kendName(k)).join(", ")}</span> <button class="sm" data-act="tr-showall">Tampilkan semua</button></p>` : ""}
@@ -516,8 +515,8 @@ function renderTraffic() {
 function statusText(kind) {
   const e = curEv(); if (!e) return "";
   const L = (l) => S.lokasi[lokKey(e.code, l)];
-  if (kind === "merah") return `*Status MERAH — event berjalan*\nEvent: ${e.code} (${e.jenis})\nJam hujan mulai: ${fmtHM(e.hujanMulai) || "____"}\n${lokList().map((l) => `Runoff ${l} mulai: ${L(l) && L(l).runoffMulai ? fmtHM(L(l).runoffMulai) : "____"}`).join("\n")}\nFB: ${lokList().map((l) => (S.fb[`${e.code}-FB-${l}`] || {}).jam ? l + " ✔" : l + " –").join(", ")}\nAir hujan: ${(S.ah[e.code + "-AH"] || {}).buka ? "dibuka " + fmtHM(S.ah[e.code + "-AH"].buka) : "belum"}`;
-  return `*Status SELESAI — ${e.code}*\n${lokList().map((l) => { const x = L(l), list = ivList(e.code, l), d = x ? list.filter((c) => x.intervals[c] && x.intervals[c].aktual).length : 0; return `${l}: ${d}/${list.length} botol${x && x.runoffBerhenti ? ", runoff berhenti " + fmtHM(x.runoffBerhenti) : ""}`; }).join("\n")}\nInsiden: ${S.insiden.filter((i) => i.ev === e.code).length}\nVideo: ${lokList().filter((l) => !isKontrol(l)).map((l) => l + " " + ((L(l) || {}).video === "Sudah di folder dosen" ? "di folder dosen" : "belum dipindah")).join(", ")}`;
+  if (kind === "merah") return `*Status MERAH — event berjalan*\nEvent: ${e.code} (${e.jenis})\nJam hujan mulai: ${fmtHM(e.hujanMulai) || "____"}\n${lokList().map((l) => `Sampling ${l} mulai: ${L(l) && L(l).runoffMulai ? fmtHM(L(l).runoffMulai) : "____"}`).join("\n")}\nFB: ${lokList().map((l) => (S.fb[`${e.code}-FB-${l}`] || {}).jam ? l + " ✔" : l + " –").join(", ")}\nAir hujan: ${(S.ah[e.code + "-AH"] || {}).buka ? "dibuka " + fmtHM(S.ah[e.code + "-AH"].buka) : "belum"}`;
+  return `*Status SELESAI — ${e.code}*\n${lokList().map((l) => { const x = L(l), list = ivList(e.code, l), d = x ? list.filter((c) => x.intervals[c] && x.intervals[c].aktual).length : 0; return `${l}: ${d}/${list.length} botol${x && x.runoffBerhenti ? ", sampling berhenti " + fmtHM(x.runoffBerhenti) : ""}`; }).join("\n")}\nInsiden: ${S.insiden.filter((i) => i.ev === e.code).length}\nVideo: ${lokList().filter((l) => !isKontrol(l)).map((l) => l + " " + ((L(l) || {}).video === "Sudah di folder dosen" ? "di folder dosen" : "belum dipindah")).join(", ")}`;
 }
 function renderData() {
   const T = tables(), st = Sync.status;
@@ -684,7 +683,7 @@ function renderPantau() {
   (d ? d.events : []).forEach((e) => {
     h += `<div class="card"><h2>${esc(e.code)} <span class="pill">${esc(e.jenis || "–")}</span> <span class="pill ${e.status === "Lengkap" ? "ok" : e.status === "Batal" ? "bad" : ""}">${esc(e.status || "–")}</span></h2>
       <p class="muted">${esc(e.tanggal || "")}${e.hujanMulai ? " · hujan " + esc(String(e.hujanMulai).slice(0, 5)) + (e.hujanBerhenti ? "–" + esc(String(e.hujanBerhenti).slice(0, 5)) : "") : ""}${e.curah !== undefined && e.curah !== "" ? " · curah " + esc(e.curah) + " mm" : ""}${e.insiden ? ` · <span style="color:var(--warn)">${e.insiden} insiden</span>` : ""}</p>
-      <table><tr><th>Lokasi</th><th>Runoff</th><th class="n">Botol</th><th>FB</th><th class="n">Foto</th><th>Terakhir</th></tr>
+      <table><tr><th>Lokasi</th><th>Sampling</th><th class="n">Botol</th><th>FB</th><th class="n">Foto</th><th>Terakhir</th></tr>
       ${e.lokasi.map((l) => `<tr><td><b>${esc(l.lok)}</b>${l.petugas ? `<div class="muted" style="font-size:12px">${esc(l.petugas)}</div>` : ""}</td>
         <td>${l.runoff ? esc(String(l.runoff).slice(0, 5)) + (l.berhenti ? "–" + esc(String(l.berhenti).slice(0, 5)) : "") : "–"}</td>
         <td class="n"><span class="pill ${l.total && l.botol === l.total ? "ok" : l.botol ? "warn" : ""}">${l.botol}/${l.total}</span></td>
@@ -867,7 +866,7 @@ document.addEventListener("click", async (ev) => {
     }
     case "tr-lok": trLok = el.dataset.lok; render(); break;
     case "tr-clock": { const T = ensureTraffic(e.code, trLok), c = T.clock || (T.clock = { acc: 0, start: null }); if (c.start) { c.acc += Date.now() - c.start; c.start = null; } else c.start = Date.now(); touch(T); save(); render(); break; }
-    case "tr-reset": { const T = ensureTraffic(e.code, trLok); if (confirm("Kembalikan waktu video ke 00:00? Hitungan yang sudah ada tidak dihapus.")) { T.clock = { acc: 0, start: null }; touch(T); save(); render(); } break; }
+    case "tr-reset": { const T = ensureTraffic(e.code, trLok); if (confirm("Stop dan kembalikan waktu video ke 00:00? Hitungan yang sudah ada tidak dihapus.")) { T.clock = { acc: 0, start: null }; touch(T); save(); render(); } break; }
     case "tr-menu": trMenu = trMenu === el.dataset.k ? null : el.dataset.k; render(); { const p = $(".tpop button"); if (p) p.focus(); } break;
     case "tr-hide": { const h = S.settings.trHide || (S.settings.trHide = {}); h[el.dataset.k] = true; if (!trShown().length) delete h[el.dataset.k]; trMenu = null; save(); render(); break; }
     case "tr-showall": S.settings.trHide = {}; save(); render(); break;
