@@ -41,7 +41,7 @@ function defaultState() {
 }
 let S = defaultState();
 let tab = "lapangan";
-const App = { persist: () => Store.save(S) };
+const App = { persist: () => Store.save(S), onProject: () => { if (typeof _tplCache !== "undefined") _tplCache = null; if (!(document.activeElement && document.activeElement.matches("input,textarea,select"))) render(); } };
 function save() { Store.save(S); Sync.schedule(); renderHeader(); }
 
 /* ================= Utilitas ================= */
@@ -93,6 +93,7 @@ function personSelect(bind, val) {
 }
 function lokKey(ev, lok) { return ev + "-" + lok; }
 function isFT(ev, lok) { const e = S.events[ev]; return !!e && e.jenis === "FT-" + lok; }
+let evPushTried = false;
 function projEventsCanEdit() { const p = S.settings.project; return canEditLists() || !!(p && !Array.isArray(p.events)); }
 function projEventList() {
   const m = {}; ((S.settings.project && S.settings.project.events) || []).forEach((x) => { if (x && x.code) m[x.code] = x; });
@@ -102,13 +103,15 @@ function projEventList() {
 async function pushProjEvents() { if (S.settings.project && S.settings.project.role === "host") await Sync.updateConfig({ events: projEventList() }); }
 function mergeProjEvents() {
   const pe = S.settings.project && Array.isArray(S.settings.project.events) ? S.settings.project.events : null;
-  if (!pe || S.settings.project.role === "host") return;
+  if (!pe) return;
+  const isHost = S.settings.project.role === "host";
+  if (isHost && !evPushTried && Object.keys(S.events).some((c) => !pe.some((x) => x && x.code === c))) { evPushTried = true; pushProjEvents().catch(() => { evPushTried = false; }); }
   let ch = false;
   pe.forEach((x) => {
     if (!x || !/^E\d{2,3}$/.test(x.code)) return;
     const e = S.events[x.code];
     if (!e) { S.events[x.code] = { code: x.code, jenis: x.jenis || "Reguler", tanggal: x.tanggal || "", status: "Berjalan", created: nowIso(), updated: nowIso() }; ch = true; }
-    else if (x.jenis && e.jenis !== x.jenis) { e.jenis = x.jenis; ch = true; }
+    else if (!isHost && x.jenis && e.jenis !== x.jenis) { e.jenis = x.jenis; ch = true; }
   });
   if (ch) { if (!S.settings.cur.ev || !S.events[S.settings.cur.ev]) S.settings.cur.ev = pe[pe.length - 1].code; save(); }
 }
@@ -573,8 +576,11 @@ function renderOnboard() {
   let h = `<div class="card"><h2>Masuk</h2>${tabs}`;
   if (!srv) h += `<label>Alamat server</label><input id="obServer" placeholder="https://script.google.com/macros/s/…/exec">`;
   if (obMode === "join") {
-    h += `<label style="margin-top:8px">ID proyek</label><input id="obId" autocapitalize="characters" value="${esc(obPrefill)}" placeholder="ID proyek">
-      <label style="margin-top:8px">PIN</label><input id="obPin" type="password" placeholder="PIN">
+    h += obPrefill ? `<p class="invite">Undangan ke proyek <b class="code">${esc(obPrefill)}</b> <button class="sm" data-act="ob-change-id">Ganti</button></p><input id="obId" type="hidden" value="${esc(obPrefill)}">
+      <label style="margin-top:8px" for="obPin">PIN dari host</label><input id="obPin" type="password" placeholder="PIN" autofocus>`
+    : `<label style="margin-top:8px">ID proyek</label><input id="obId" autocapitalize="characters" value="" placeholder="ID proyek">
+      <label style="margin-top:8px">PIN</label><input id="obPin" type="password" placeholder="PIN">`;
+    h += `
       <button class="pri big" style="margin-top:12px" data-act="ob-join">Masuk</button>`;
   } else {
     h += `<label style="margin-top:8px">Nama proyek</label><input id="obNama" >
@@ -924,11 +930,12 @@ document.addEventListener("click", async (ev) => {
       await Store.fotoClear(); Sync.setState(S); save(); render(); break;
     }
     case "test-tally": tallyFeedback(el); break;
+    case "ob-change-id": obPrefill = ""; render(); break;
     case "copy-invite": {
       const p = S.settings.project; if (!p) break;
-      let link = location.origin + location.pathname + "#proyek=" + encodeURIComponent(p.id);
+      let link = location.origin + location.pathname + "?proyek=" + encodeURIComponent(p.id);
       if (S.settings.endpoint && S.settings.endpoint !== CONFIG.SERVER_URL) link += "&server=" + encodeURIComponent(S.settings.endpoint);
-      try { await navigator.clipboard.writeText(link); toast("Link undangan disalin. Bagikan PIN tim secara terpisah."); } catch (x) { prompt("Salin link ini:", link); }
+      try { await navigator.clipboard.writeText(link); toast("Link undangan disalin. Kirim PIN tim secara terpisah."); } catch (x) { prompt("Salin link ini:", link); }
       break;
     }
     case "dash-refresh": loadDash(); break;
@@ -1107,7 +1114,7 @@ function fillIcons(root) { (root || document).querySelectorAll("[data-ic]").forE
   if (!lokList().includes(curLok())) S.settings.cur.lok = lokList()[0];
   if (!S.settings.template && S.settings.ahLok && S.settings.ahLok !== "LLR") S.settings.template = { airHujanLokasi: S.settings.ahLok };
   const applySetupHash = () => {
-    const q = new URLSearchParams(location.hash.slice(1)), hs = q.get("server"), pid = q.get("proyek");
+    const q = new URLSearchParams(location.hash.slice(1)), qs = new URLSearchParams(location.search), hs = q.get("server") || qs.get("server"), pid = q.get("proyek") || qs.get("proyek");
     if (!hs && !pid) return false;
     history.replaceState(null, "", location.pathname);
     if (hs) {

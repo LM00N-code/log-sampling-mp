@@ -72,7 +72,7 @@ const Sync = (() => {
     if (st.running || !enabled() || !navigator.onLine) { onChange && onChange(); return; }
     st.running = true; st.lastError = ""; onChange && onChange();
     try {
-      if (Date.now() - lastCfg > 10 * 60000) await refresh();
+      if (Date.now() - lastCfg > 60000) await refresh();
       let pend = diff();
       while (pend.length) {
         const batch = pend.slice(0, BATCH);
@@ -119,7 +119,7 @@ const Sync = (() => {
   }
   function b64(blob) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = () => rej(r.error); r.readAsDataURL(blob); }); }
 
-  function applyProject(j) { S.settings.project = j.project; S.settings.project.role = j.role; lastCfg = Date.now(); App.persist(); }
+  function applyProject(j) { const before = JSON.stringify((S.settings.project || {}).events || null) + JSON.stringify((S.settings.project || {}).template || null); S.settings.project = j.project; S.settings.project.role = j.role; lastCfg = Date.now(); App.persist(); if (before !== JSON.stringify(j.project.events || null) + JSON.stringify(j.project.template || null) && App.onProject) App.onProject(); }
   async function refresh() { const j = await call({ action: "auth" }); applyProject(j); return j; }
   async function test() { return refresh(); }
   async function login(id, pin) {
