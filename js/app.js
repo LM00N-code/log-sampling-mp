@@ -1,6 +1,6 @@
 "use strict";
 /* ================= Konstanta ================= */
-const APP_VERSION = "0.7.1";
+const APP_VERSION = "0.7.0";
 const DEFAULT_LOKS = [{ kode: "LLT", titik: "JND03 (Jl. Juanda)", kontrol: false }, { kode: "LLR", titik: "Jl D", kontrol: false }, { kode: "K", titik: "Jl 7", kontrol: true }];
 const BASE_IV = ["T05", "T10", "T15", "T20"];
 const FT_IV = ["T30", "T40", "T55", "T70"];
@@ -461,7 +461,7 @@ function renderEvent() {
 }
 
 /* ================= Tab: Traffic ================= */
-let trLok = "LLT", swSpeed = null;
+let swSpeed = null;
 function trElapsed(T) { const c = T.clock || {}; return (c.acc || 0) + (c.start ? Date.now() - c.start : 0); }
 function trSegAt(ms) { const i = Math.floor(ms / 300000); return `${i * 5}-${i * 5 + 5}`; }
 function trEnsureSeg(T, seg) { const last = (s) => parseInt(s.split("-")[1], 10), want = last(seg); while (last(T.segs[T.segs.length - 1]) < want) { const l = last(T.segs[T.segs.length - 1]); T.segs.push(`${l}-${l + 5}`); } }
@@ -497,17 +497,16 @@ function trUpdate(T) {
 function renderTraffic() {
   const e = curEv();
   if (!e) return `<div class="card empty">Buat event dulu di tab Event.</div>`;
-  const T = ensureTraffic(e.code, trLok), C = trCounts(T), run = !!(T.clock && T.clock.start), el = trElapsed(T), step = trStep();
+  const T = ensureTraffic(e.code, curLok()), C = trCounts(T), run = !!(T.clock && T.clock.start), el = trElapsed(T), step = trStep();
   const totK = (k) => T.segs.reduce((a, s) => a + C[s][k], 0);
   return `<div class="card"><h2>Hitung dari video ${e.code}</h2>
-    <div class="chips">${lokList().map((l) => `<button data-act="tr-lok" data-lok="${l}" class="${l === trLok ? "on" : ""}">${l}</button>`).join("")}</div>
     <div class="trclock"><div class="tl"><span class="lbl">Waktu video</span><b id="trClock">${fmtDur(el / 1000)}</b><span class="lbl" id="trSegLbl">Masuk segmen ${trSegAt(el).replace("-", "–")} mnt</span></div>
       <div class="trbtns"><button class="icbtn ${run ? "" : "pri"}" data-act="tr-clock" aria-label="${run ? "Jeda" : el ? "Lanjut" : "Mulai"} waktu video">${ic(run ? "pause" : "play_arrow")}</button><button class="icbtn" data-act="tr-reset" aria-label="Stop, kembali ke 00:00" ${el ? "" : "disabled"}>${ic("stop")}</button></div></div>
     <div class="trstep"><span class="muted">Per ketuk</span><div class="chips">${[1, 2, 5].map((n) => `<button data-act="tr-step" data-n="${n}" class="${n === step ? "on" : ""}">+${n}</button>`).join("")}</div></div>
     <div class="tally n${trShown().length}">${trShown().map((k) => `<div class="tcell"><button class="tk${kendC(k)}" data-act="tally" data-k="${k}">${esc(kendName(k))}<span>${totK(k)}</span></button><button class="tmenu" data-act="tr-menu" data-k="${k}" aria-label="Pilihan ${esc(kendName(k))}" aria-expanded="${trMenu === k}" aria-haspopup="true">${ic("more_vert", "sm")}</button>${trMenu === k ? `<div class="tpop" role="menu"><button role="menuitem" data-act="tally-minus" data-k="${k}">Kurangi ${step}</button><button role="menuitem" data-act="tr-hide" data-k="${k}">Sembunyikan ${esc(kendName(k))}</button></div>` : ""}</div>`).join("")}</div>
     ${trShown().length < kendProj().length ? `<p class="trhidden"><span class="muted">Tidak dihitung di HP ini: ${kendProj().filter((k) => !trShown().includes(k)).map((k) => kendName(k)).join(", ")}</span> <button class="sm" data-act="tr-showall">Tampilkan semua</button></p>` : ""}
   </div>
-  <div class="card"><h2>Rekap ${trLok}</h2><div id="trChart" class="trwrap">${trChart(T)}</div></div>
+  <div class="card"><h2>Rekap ${curLok()}</h2><div id="trChart" class="trwrap">${trChart(T)}</div></div>
 `;
 }
 
@@ -864,9 +863,8 @@ document.addEventListener("click", async (ev) => {
       if (f && confirm(f.status === "COMPLETE" ? "Hapus foto dari HP ini? (salinan di Drive tetap ada)" : "Foto ini BELUM terkirim. Hapus permanen?")) { await Store.fotoDel(f.id); S.foto = S.foto.filter((x) => x.id !== f.id); save(); render(); }
       break;
     }
-    case "tr-lok": trLok = el.dataset.lok; render(); break;
-    case "tr-clock": { const T = ensureTraffic(e.code, trLok), c = T.clock || (T.clock = { acc: 0, start: null }); if (c.start) { c.acc += Date.now() - c.start; c.start = null; } else c.start = Date.now(); touch(T); save(); render(); break; }
-    case "tr-reset": { const T = ensureTraffic(e.code, trLok); if (confirm("Stop dan kembalikan waktu video ke 00:00? Hitungan yang sudah ada tidak dihapus.")) { T.clock = { acc: 0, start: null }; touch(T); save(); render(); } break; }
+    case "tr-clock": { const T = ensureTraffic(e.code, curLok()), c = T.clock || (T.clock = { acc: 0, start: null }); if (c.start) { c.acc += Date.now() - c.start; c.start = null; } else c.start = Date.now(); touch(T); save(); render(); break; }
+    case "tr-reset": { const T = ensureTraffic(e.code, curLok()); if (confirm("Stop dan kembalikan waktu video ke 00:00? Hitungan yang sudah ada tidak dihapus.")) { T.clock = { acc: 0, start: null }; touch(T); save(); render(); } break; }
     case "tr-menu": trMenu = trMenu === el.dataset.k ? null : el.dataset.k; render(); { const p = $(".tpop button"); if (p) p.focus(); } break;
     case "tr-hide": { const h = S.settings.trHide || (S.settings.trHide = {}); h[el.dataset.k] = true; if (!trShown().length) delete h[el.dataset.k]; trMenu = null; save(); render(); break; }
     case "tr-showall": S.settings.trHide = {}; save(); render(); break;
@@ -878,21 +876,21 @@ document.addEventListener("click", async (ev) => {
       catch (x) { el.disabled = false; toast(x.message); }
       break;
     }
-    case "tr-view": S.settings.trView = el.dataset.v; save(); { const e2 = curEv(); if (e2) trUpdate(ensureTraffic(e2.code, trLok)); } break;
+    case "tr-view": S.settings.trView = el.dataset.v; save(); { const e2 = curEv(); if (e2) trUpdate(ensureTraffic(e2.code, curLok())); } break;
     case "tr-step": S.settings.trStep = +el.dataset.n; save(); render(); break;
-    case "tally": { const T = ensureTraffic(e.code, trLok), seg = trSegAt(trElapsed(T)); trEnsureSeg(T, seg); T.log.push({ seg, k: el.dataset.k, d: trStep(), t: Date.now() }); touch(T); save(); tallyFeedback(el); trUpdate(T); break; }
-    case "tally-minus": { const T = ensureTraffic(e.code, trLok), k = el.dataset.k, C = trCounts(T), cur = trSegAt(trElapsed(T));
+    case "tally": { const T = ensureTraffic(e.code, curLok()), seg = trSegAt(trElapsed(T)); trEnsureSeg(T, seg); T.log.push({ seg, k: el.dataset.k, d: trStep(), t: Date.now() }); touch(T); save(); tallyFeedback(el); trUpdate(T); break; }
+    case "tally-minus": { const T = ensureTraffic(e.code, curLok()), k = el.dataset.k, C = trCounts(T), cur = trSegAt(trElapsed(T));
       const i0 = Math.max(T.segs.indexOf(cur), T.segs.length - 1); let seg = null;
       for (let i = Math.min(i0, T.segs.length - 1); i >= 0; i--) if (C[T.segs[i]][k] > 0) { seg = T.segs[i]; break; }
       if (!seg) { trMenu = null; render(); toast(`${esc(kendName(k))} masih 0`); break; }
       T.log.push({ seg, k, d: -Math.min(trStep(), C[seg][k]), t: Date.now() }); touch(T); save(); buzz([20, 40, 20]); trMenu = null; render(); toast(`${esc(kendName(k))} −${-T.log[T.log.length - 1].d} (${seg} mnt)`); break; }
     case "speed": {
-      const T = ensureTraffic(e.code, trLok);
+      const T = ensureTraffic(e.code, curLok());
       if (!swSpeed) swSpeed = Date.now();
       else { const det = (Date.now() - swSpeed) / 1000, j = num(T.jarak) || 20; T.speeds.push({ id: uid(), k: $("#spKend").value, det, jarak: j, kmh: (j / det) * 3.6 }); swSpeed = null; touch(T); save(); }
       render(); break;
     }
-    case "del-speed": { const T = ensureTraffic(e.code, trLok); T.speeds = T.speeds.filter((x) => x.id !== el.dataset.id); touch(T); save(); render(); break; }
+    case "del-speed": { const T = ensureTraffic(e.code, curLok()); T.speeds = T.speeds.filter((x) => x.id !== el.dataset.id); touch(T); save(); render(); break; }
     case "sync-now": Sync.schedule(0); toast("Mengirim…"); break;
     case "test-server": {
       el.disabled = true;
@@ -1062,7 +1060,7 @@ $("#importInput").addEventListener("change", async (ev) => {
 const fired = new Set();
 function tick() {
   const bar = $("#timerbar"), e = curEv(), L = e ? S.lokasi[lokKey(e.code, curLok())] : null;
-  const trc = $("#trClock"); if (trc && e) { const T = S.traffic[e.code + "-" + trLok] || ensureTraffic(e.code, trLok), ms = trElapsed(T); trc.textContent = fmtDur(ms / 1000); const sl = $("#trSegLbl"); if (sl) sl.textContent = `Masuk segmen ${trSegAt(ms).replace("-", "–")} mnt`; }
+  const trc = $("#trClock"); if (trc && e) { const T = S.traffic[e.code + "-" + curLok()] || ensureTraffic(e.code, curLok()), ms = trElapsed(T); trc.textContent = fmtDur(ms / 1000); const sl = $("#trSegLbl"); if (sl) sl.textContent = `Masuk segmen ${trSegAt(ms).replace("-", "–")} mnt`; }
   const running = L && L.runoffMulai && !L.runoffBerhenti;
   if (!running) { bar.style.display = "none"; wantWake(false); updAH(); return; }
   wantWake(true);
