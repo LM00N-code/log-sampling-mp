@@ -686,7 +686,8 @@ function renderSetelan() {
     <label style="margin-top:8px">Alamat server</label><input data-bind="set:endpoint" value="${esc(s.endpoint)}" placeholder="${esc(CONFIG.SERVER_URL || "https://script.google.com/macros/s/…/exec")}">
     <label style="margin-top:8px">ID perangkat</label><input data-bind="set:device" value="${esc(s.device)}">
   </details>
-  <div class="card muted" id="storeInfo">Versi ${APP_VERSION}. Data tersimpan di HP ini (IndexedDB)${Store.status.migrated ? "; data v0.1 sudah dipindahkan" : ""}${Store.status.persisted === false ? ". Browser belum mengizinkan penyimpanan permanen; ekspor JSON secara berkala." : "."}</div>`;
+  <div class="card muted" id="storeInfo">Versi ${APP_VERSION}. Data tersimpan di HP ini (IndexedDB)${Store.status.migrated ? "; data v0.1 sudah dipindahkan" : ""}${Store.status.persisted === false ? ". Browser belum mengizinkan penyimpanan permanen; ekspor JSON secara berkala." : "."}</div>
+  ${renderDelProjectCard()}`;
 }
 
 /* ================= Proyek: onboarding, kartu proyek, panel host ================= */
@@ -757,6 +758,13 @@ function renderLokasiCard() {
       `
     : `<p class="muted">Diatur host.</p>`}</div>`;
 }
+function renderDelProjectCard() {
+  const p = S.settings.project; if (!p || p.role !== "host") return "";
+  return `<div class="card"><h2>Hapus proyek</h2>
+      <p class="muted" style="margin:0 0 8px">Menghapus proyek <b>${esc(p.id)}</b> untuk seluruh tim: spreadsheet data, folder Foto, dan folder Video dipindah ke Sampah Google Drive (bisa dipulihkan 30 hari). Semua anggota otomatis keluar dari proyek.</p>
+      <label for="delPin">Ketik PIN host untuk konfirmasi</label><input id="delPin" type="password" autocomplete="off">
+      <button class="bad" style="margin-top:10px;width:100%" data-act="del-project">Hapus proyek ${esc(p.id)}</button></div>`;
+}
 function renderProjectCard() {
   const p = S.settings.project;
   if (!p) return `<div class="card"><h2>Proyek</h2><button class="pri" data-act="ob-open">Masuk proyek</button></div>`;
@@ -773,11 +781,7 @@ function renderProjectCard() {
       <label style="margin-top:6px">Batas ukuran video</label><select id="hMax">${[500, 1024, 2048, 4096].map((v) => `<option value="${v}" ${+p.video_max_mb === v ? "selected" : ""}>${v >= 1024 ? v / 1024 + " GB" : v + " MB"}</option>`).join("")}</select>
       <label style="margin-top:6px">Link folder video dosen</label><input id="hLink" value="${esc(p.link_video_luar)}" placeholder="https://drive.google.com/…">
       <label style="margin-top:6px">PIN tim baru</label><input id="hPin" type="password">
-      <button class="pri" style="margin-top:10px;width:100%" data-act="host-save">Simpan</button></div>
-    <div class="card"><h2>Hapus proyek</h2>
-      <p class="muted" style="margin:0 0 8px">Menghapus proyek <b>${esc(p.id)}</b> untuk seluruh tim: spreadsheet data, folder Foto, dan folder Video dipindah ke Sampah Google Drive (bisa dipulihkan 30 hari). Semua anggota otomatis keluar dari proyek.</p>
-      <label for="delPin">Ketik PIN host untuk konfirmasi</label><input id="delPin" type="password" autocomplete="off">
-      <button class="bad" style="margin-top:10px;width:100%" data-act="del-project">Hapus proyek ${esc(p.id)}</button></div>`;
+      <button class="pri" style="margin-top:10px;width:100%" data-act="host-save">Simpan</button></div>`;
   }
   return h;
 }
