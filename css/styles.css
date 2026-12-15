@@ -309,3 +309,6 @@ table.jd th{min-width:0;white-space:nowrap}table.jd tbody th,table.jd tbody td{v
 .jdrow.me .nm{font-weight:700;color:var(--pri)}.jdrow.sel{outline:2px solid var(--pri);outline-offset:1px}.jdrow.ro{border-style:dashed}
 .jdst:empty{display:none}
 .petchips button{padding:6px 12px;min-height:36px;font:500 0.875rem "Instrument Sans"}.petchips .ic.sm{width:16px;height:16px}
+/* v0.8.0: Manrope untuk isi kartu (judul, ringkasan, dan teks tebal tetap font lama) */
+.banner,#storeInfo,.card :not(h2,h2 *,h3,summary,summary *,b),.iv :not(b,.ivhead,.ivhead>.l),.ivrow :not(b,.l){font-family:Manrope,"Instrument Sans",system-ui,sans-serif}
+.card input[data-tpl$=".label"],.card select[data-tpl$=".tipe"]{font-size:0.75rem;font-weight:400;height:35px}

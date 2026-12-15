@@ -1,6 +1,6 @@
 "use strict";
 /* ================= Konstanta ================= */
-const APP_VERSION = "0.7.0";
+const APP_VERSION = "0.8.0";
 const DEFAULT_LOKS = [{ kode: "LLT", titik: "JND03 (Jl. Juanda)", kontrol: false }, { kode: "LLR", titik: "Jl D", kontrol: false }, { kode: "K", titik: "Jl 7", kontrol: true }];
 const BASE_IV = ["T05", "T10", "T15", "T20"];
 const FT_IV = ["T30", "T40", "T55", "T70"];
@@ -41,7 +41,7 @@ function defaultState() {
 }
 let S = defaultState();
 let tab = "lapangan";
-const App = { onProjectDeleted: () => { const p = S.settings.project; if (!p) return; S.settings.project = null; S.settings.pin = ""; S.settings.localMode = false; Store.save(S); render(); toast(`Proyek ${p.id} sudah dihapus host. Data di HP ini masih tersimpan (bisa diekspor di Setelan).`); }, persist: () => Store.save(S), onProject: () => { if (typeof _tplCache !== "undefined") _tplCache = null; if (!(document.activeElement && document.activeElement.matches("input,textarea,select"))) render(); } };
+const App = { onProjectDeleted: async () => { const p = S.settings.project; if (!p) return; const keep = S.settings; S = defaultState(); S.settings.device = keep.device; S.settings.endpoint = keep.endpoint; try { await Store.fotoClear(); } catch (e) {} Sync.setState(S); Store.save(S); tab = "lapangan"; render(); toast(`Proyek ${p.id} sudah dihapus host. Semua datanya juga dihapus dari HP ini.`); }, persist: () => Store.save(S), onProject: () => { if (typeof _tplCache !== "undefined") _tplCache = null; if (!(document.activeElement && document.activeElement.matches("input,textarea,select"))) render(); } };
 function save() { Store.save(S); Sync.schedule(); renderHeader(); }
 
 /* ================= Utilitas ================= */
@@ -96,7 +96,8 @@ function lokKey(ev, lok) { return ev + "-" + lok; }
 function isFT(ev, lok) { const e = S.events[ev]; return !!e && e.jenis === "FT-" + lok; }
 let evPushTried = false;
 function projEventsCanEdit() { const p = S.settings.project; return canEditLists() || !!(p && !Array.isArray(p.events)); }
-function projHapus() { return (S.settings.project && S.settings.project.hapus) || []; }
+let creatingEv = "";
+function projHapus() { return ((S.settings.project && S.settings.project.hapus) || []).filter((c) => c !== creatingEv); }
 function delLocalEvent(c) {
   delete S.events[c]; [S.lokasi, S.fb, S.traffic].forEach((m) => Object.keys(m).forEach((k) => { if (k.startsWith(c + "-")) delete m[k]; })); delete S.ah[c + "-AH"];
   S.insiden = S.insiden.filter((i) => i.ev !== c);
@@ -108,7 +109,7 @@ function delLocalEvent(c) {
 }
 function projEventList() {
   const m = {}; ((S.settings.project && S.settings.project.events) || []).forEach((x) => { if (x && x.code) m[x.code] = x; });
-  Object.keys(S.events).forEach((c) => (m[c] = { code: c, jenis: S.events[c].jenis || "Reguler", tanggal: S.events[c].tanggal || "" }));
+  Object.keys(S.events).forEach((c) => (m[c] = Object.assign({ code: c, jenis: S.events[c].jenis || "Reguler", tanggal: S.events[c].tanggal || "" }, S.events[c].pid ? { id: S.events[c].pid } : {})));
   projHapus().forEach((c) => delete m[c]);
   return Object.keys(m).sort().map((c) => m[c]);
 }
@@ -124,13 +125,14 @@ function mergeProjEvents() {
   let ch = false;
   pe.forEach((x) => {
     if (!x || !/^E\d{2,3}$/.test(x.code) || projHapus().includes(x.code)) return;
+    if (x.id && S.events[x.code] && S.events[x.code].pid !== x.id) { delLocalEvent(x.code); ch = true; }
     const e = S.events[x.code];
-    if (!e) { S.events[x.code] = { code: x.code, jenis: x.jenis || "Reguler", tanggal: x.tanggal || "", status: "Berjalan", created: nowIso(), updated: nowIso() }; ch = true; }
+    if (!e) { S.events[x.code] = { code: x.code, pid: x.id || undefined, jenis: x.jenis || "Reguler", tanggal: x.tanggal || "", status: "Berjalan", created: nowIso(), updated: nowIso() }; ch = true; }
     else if (!isHost && x.jenis && e.jenis !== x.jenis) { e.jenis = x.jenis; ch = true; }
   });
   if (ch) { if (!S.settings.cur.ev || !S.events[S.settings.cur.ev]) S.settings.cur.ev = pe[pe.length - 1].code; save(); }
 }
-function nextEventCode() { const pe = ((S.settings.project && S.settings.project.events) || []).map((x) => x.code); let n = 1; while (S.events["E" + pad(n)] || pe.includes("E" + pad(n)) || projHapus().includes("E" + pad(n))) n++; return "E" + pad(n); }
+function nextEventCode() { const pe = ((S.settings.project && S.settings.project.events) || []).map((x) => x.code); let n = 1; while (S.events["E" + pad(n)] || pe.includes("E" + pad(n))) n++; return "E" + pad(n); }
 function ivList(ev, lok) {
   const L = S.lokasi[lokKey(ev, lok)];
   const T = tpl();
@@ -561,7 +563,7 @@ function renderDataCards() {
     <div class="btnrow"><button data-act="copy-status" data-k="merah">Status MERAH</button><button data-act="copy-status" data-k="selesai">Status SELESAI</button></div>
   </div>
   <div class="card"><h2>Hapus data</h2>
-    <p class="muted" style="margin:0 0 8px">${S.settings.project && S.settings.project.role === "host" ? "Kamu host: event yang dihapus hilang permanen untuk seluruh tim (HP, Pantau, spreadsheet, foto/video ke Sampah Drive)." : "Hanya menghapus dari HP ini. Data di server tetap ada."}</p>
+    <p class="muted" style="margin:0 0 8px">${S.settings.project && S.settings.project.role === "host" ? "Kamu host: event yang dihapus hilang dari HP seluruh tim dan Pantau. Datanya dipindah ke sheet \"EVENT DIHAPUS\" di spreadsheet." : "Hanya menghapus dari HP ini. Data di server tetap ada."}</p>
     <div class="btnrow"><button class="bad" data-act="del-event">Hapus event ${esc(S.settings.cur.ev)}</button><button class="bad" data-act="wipe">Hapus semua data</button></div></div>`;
 }
 
@@ -942,9 +944,10 @@ document.addEventListener("click", async (ev) => {
     case "new-event": {
       if (!projEventsCanEdit()) { toast("Event dibuat oleh host"); break; }
       const code = nextEventCode();
-      S.events[code] = { code, jenis: "Reguler", tanggal: fmtD(nowIso()), status: "Berjalan", created: nowIso(), updated: nowIso() };
-      el.disabled = true;
-      try { await pushProjEvents(); } catch (x) { delete S.events[code]; el.disabled = false; toast("Gagal membuat event: " + x.message); break; }
+      S.events[code] = { code, pid: uid(), jenis: "Reguler", tanggal: fmtD(nowIso()), status: "Berjalan", created: nowIso(), updated: nowIso() };
+      el.disabled = true; creatingEv = code;
+      try { await pushProjEvents(); } catch (x) { creatingEv = ""; delete S.events[code]; el.disabled = false; toast("Gagal membuat event: " + x.message); break; }
+      creatingEv = "";
       S.settings.cur.ev = code; save(); tab = "event"; render(); toast(code + " dibuat"); break;
     }
     case "pick-event": S.settings.cur.ev = el.dataset.ev; save(); render(); break;
@@ -1051,7 +1054,7 @@ document.addEventListener("click", async (ev) => {
       const c = S.settings.cur.ev; if (!c) break;
       const host = S.settings.project && S.settings.project.role === "host";
       if (host) {
-        if ((prompt(`Hapus PERMANEN event ${c} untuk seluruh tim?\n\nEvent hilang dari HP semua anggota dan dari Pantau, barisnya dibuang dari spreadsheet, dan foto/videonya dipindah ke Sampah Drive.\n\nKetik HAPUS untuk melanjutkan.`) || "").trim().toUpperCase() !== "HAPUS") { toast("Dibatalkan"); break; }
+        if ((prompt(`Hapus event ${c} untuk seluruh tim?\n\nEvent hilang dari HP semua anggota dan dari Pantau. Di spreadsheet, barisnya dipindah ke sheet "EVENT DIHAPUS"; foto/videonya dipindah ke folder _DIHAPUS di Drive.\n\nKetik HAPUS untuk melanjutkan.`) || "").trim().toUpperCase() !== "HAPUS") { toast("Dibatalkan"); break; }
         el.disabled = true;
         try { const j = await Sync.call({ action: "deleteEvents", codes: [c] }); S.settings.project = Object.assign(j.project, { role: "host" }); } catch (x) { el.disabled = false; toast("Gagal menghapus di server: " + x.message); break; }
         delLocalEvent(c); dash.data = null; save(); render(); toast(c + " dihapus untuk seluruh tim"); break;
@@ -1063,9 +1066,9 @@ document.addEventListener("click", async (ev) => {
     case "wipe": {
       const host = S.settings.project && S.settings.project.role === "host";
       if (host) {
-        const all = confirm("Hapus juga SEMUA event di server untuk seluruh tim?\n\nOK = hapus permanen di server (hilang dari Pantau dan HP semua anggota, baris spreadsheet dibuang, foto/video ke Sampah Drive).\nBatal = lanjut pilih hapus hanya di HP ini.");
+        const all = confirm("Hapus juga SEMUA event di server untuk seluruh tim?\n\nOK = hapus di server juga (hilang dari Pantau dan HP semua anggota; baris spreadsheet dipindah ke sheet \"EVENT DIHAPUS\", foto/video ke folder _DIHAPUS).\nBatal = lanjut pilih hapus hanya di HP ini.");
         if (all) {
-          if ((prompt("Ketik HAPUS untuk menghapus permanen semua event seluruh tim.") || "").trim().toUpperCase() !== "HAPUS") { toast("Dibatalkan"); break; }
+          if ((prompt("Ketik HAPUS untuk menghapus semua event seluruh tim.") || "").trim().toUpperCase() !== "HAPUS") { toast("Dibatalkan"); break; }
           el.disabled = true;
           try { const j = await Sync.call({ action: "deleteEvents", all: true }); S.settings.project = Object.assign(j.project, { role: "host" }); } catch (x) { el.disabled = false; toast("Gagal menghapus di server: " + x.message); break; }
           dash.data = null;

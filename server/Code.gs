@@ -9,7 +9,7 @@
  * Script Properties: CONFIG_ID (dibuat setup), MAX_PROJECTS (opsional, default 30).
  */
 
-var VERSION = 7;
+var VERSION = 9;
 var CONFIG_HEADER = ['id', 'nama', 'folder_id', 'spreadsheet_id', 'foto_folder_id', 'video_folder_id', 'salt', 'pin_tim_hash', 'pin_host_hash',
   'izin_foto', 'izin_video', 'video_max_mb', 'link_video_luar', 'aktif', 'dibuat', 'perangkat_pembuat', 'catatan', 'lokasi_json', 'tim_json', 'opsi_json', 'template_json', 'events_json', 'hapus_json'];
 var LOK_RE = /^[A-Z0-9]{1,8}$/;
@@ -160,9 +160,11 @@ function updateConfig_(p, c) {
     if ('events' in c) {
       var E = c.events;
       if (!Array.isArray(E) || E.length > 100) return { ok: false, error: 'BAD_EVENTS' };
-      E = E.map(function (x) { return { code: String(x.code || '').trim().toUpperCase(), jenis: String(x.jenis || 'Reguler').slice(0, 20), tanggal: String(x.tanggal || '').slice(0, 20) }; });
+      E = E.map(function (x) { var o = { code: String(x.code || '').trim().toUpperCase(), jenis: String(x.jenis || 'Reguler').slice(0, 20), tanggal: String(x.tanggal || '').slice(0, 20) }; var id = String(x.id || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 40); if (id) o.id = id; return o; });
       for (var j = 0; j < E.length; j++) if (!/^E\d{2,3}$/.test(E[j].code)) return { ok: false, error: 'BAD_EVENTS' };
       cur.events_json = JSON.stringify(E);
+      var live = {}; E.forEach(function (x) { live[x.code] = 1; });
+      cur.hapus_json = JSON.stringify((parse_(cur.hapus_json) || []).filter(function (c) { return !live[c]; }));
     }
     if ('tim' in c) {
       var T = Array.isArray(c.tim) ? c.tim.map(function (x) { return String(x || '').trim().slice(0, 40); }).filter(String) : null;
@@ -261,7 +263,9 @@ function deleteEvents_(p, req) {
     var sh0 = configSheet_(), cur = readProjects_(sh0).filter(function (r) { return r.id === p.id; })[0];
     if (!cur) return { ok: false, error: 'NOT_FOUND' };
     if (req.all) (parse_(cur.events_json) || []).forEach(function (x) { if (x && x.code) want[x.code] = 1; });
-    var sheets = ss.getSheets().filter(function (sh) { return sh.getName() !== 'JADWAL' && sh.getName() !== 'INFO' && sh.getLastRow() >= 2; });
+    var ARCH = 'EVENT DIHAPUS', tz = Session.getScriptTimeZone(), stamp = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm');
+    var sheets = ss.getSheets().filter(function (sh) { var n = sh.getName(); return n !== 'JADWAL' && n !== 'INFO' && n !== ARCH && sh.getLastRow() >= 2; });
+    var arch = null;
     var data = sheets.map(function (sh) {
       var v = sh.getDataRange().getValues(), h = v[0].map(String), ce = h.indexOf('kode_event'), ck = sh.getName() === 'EVENT' ? h.indexOf('kunci') : -1;
       var code = function (r) { return String(ce >= 0 && r[ce] !== '' ? r[ce] : ck >= 0 ? r[ck] : ''); };
@@ -273,13 +277,23 @@ function deleteEvents_(p, req) {
       var keep = [d.v[0]], gone = [];
       d.v.slice(1).forEach(function (r) { (want[d.code(r)] ? gone : keep).push(r); });
       if (!gone.length) return;
+      if (!arch) { arch = ss.getSheetByName(ARCH) || ss.insertSheet(ARCH); }
+      if (arch.getMaxColumns() < d.h.length) arch.insertColumnsAfter(arch.getMaxColumns(), d.h.length - arch.getMaxColumns());
+      var at = arch.getLastRow() ? arch.getLastRow() + 2 : 1, kodes = {};
+      gone.forEach(function (r) { kodes[d.code(r)] = 1; });
+      arch.getRange(at, 1).setValue(d.sh.getName() + ' · ' + Object.keys(kodes).sort().join(', ') + ' · dihapus ' + stamp).setFontWeight('bold');
+      arch.getRange(at + 1, 1, 1, d.h.length).setValues([d.h]).setBackground('#E5E7EB').setFontWeight('bold');
+      arch.getRange(at + 2, 1, gone.length, d.h.length).setValues(gone);
       var fi = d.h.indexOf('drive_file_id');
-      if (fi >= 0) gone.forEach(function (r) { if (r[fi]) try { DriveApp.getFileById(String(r[fi])).setTrashed(true); files++; } catch (e) {} });
+      if (fi >= 0 && d.sh.getName() === 'VIDEO') gone.forEach(function (r) { if (r[fi]) try { DriveApp.getFileById(String(r[fi])).moveTo(sub_(DriveApp.getFolderById(p.video_folder_id), '_DIHAPUS')); files++; } catch (e) {} });
       d.sh.getRange(1, 1, d.v.length, d.h.length).clearContent();
       d.sh.getRange(1, 1, keep.length, d.h.length).setValues(keep);
       removed += gone.length;
     });
-    try { var fr = DriveApp.getFolderById(p.foto_folder_id); Object.keys(want).forEach(function (c) { var it = fr.getFoldersByName(safe_(c)); while (it.hasNext()) it.next().setTrashed(true); }); } catch (e) {}
+    try {
+      var fr = DriveApp.getFolderById(p.foto_folder_id), bin = null;
+      Object.keys(want).forEach(function (c) { var it = fr.getFoldersByName(safe_(c)); while (it.hasNext()) { var f = it.next(); bin = bin || sub_(fr, '_DIHAPUS'); f.setName(f.getName() + ' (dihapus ' + stamp + ')'); f.moveTo(bin); files++; } });
+    } catch (e) {}
     var hapus = parse_(cur.hapus_json) || [];
     Object.keys(want).forEach(function (c) { if (hapus.indexOf(c) < 0) hapus.push(c); });
     cur.hapus_json = JSON.stringify(hapus.slice(-500));
