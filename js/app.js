@@ -749,7 +749,7 @@ function renderTimCard() {
 function renderLokasiCard() {
   const edit = canEditLists(), list = lokEdit || lokDefs();
   return `<div class="card"><h2>Lokasi</h2>
-    <table><tr><th>Kode</th><th>Titik</th><th>Kontrol</th>${edit ? "<th></th>" : ""}</tr>
+    <table class="lokt"><tr><th>Kode</th><th>Titik</th><th>Kontrol</th>${edit ? "<th></th>" : ""}</tr>
     ${list.map((x, i) => `<tr><td class="code">${esc(x.kode)}</td><td>${edit ? `<input data-lok-i="${i}" data-lok-f="titik" value="${esc(x.titik)}" aria-label="Titik ${esc(x.kode)}">` : esc(x.titik)}</td><td>${edit ? `<input type="checkbox" data-lok-i="${i}" data-lok-f="kontrol" ${x.kontrol ? "checked" : ""} aria-label="${esc(x.kode)} lokasi kontrol">` : x.kontrol ? "ya" : ""}</td>${edit ? `<td><button class="sm" data-act="lok-del" data-i="${i}">✕</button></td>` : ""}</tr>`).join("")}</table>
     <div class="ahlok"><span>Penampung air hujan</span>${edit ? `<div class="chips" role="group" aria-label="Lokasi penampung air hujan">${(lokEdit || lokDefs()).map((x) => x.kode).map((l) => `<button data-act="ah-lok" data-lok="${esc(l)}" class="${l === collectorLok() ? "on" : ""}" aria-pressed="${l === collectorLok()}">${esc(l)}</button>`).join("")}</div>` : `<b>${esc(collectorLok())}</b>`}</div>
     ${edit ? `<div class="grid3" style="margin-top:8px"><input id="newLokKode" placeholder="Kode" aria-label="Kode lokasi" autocapitalize="characters"><input id="newLokTitik" placeholder="Titik" aria-label="Nama titik"><label class="chk"><input type="checkbox" id="newLokKontrol">Kontrol</label></div>
