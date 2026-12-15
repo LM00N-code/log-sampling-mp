@@ -119,7 +119,7 @@ const Sync = (() => {
   }
   function b64(blob) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = () => rej(r.error); r.readAsDataURL(blob); }); }
 
-  function applyProject(j) { const before = JSON.stringify((S.settings.project || {}).events || null) + JSON.stringify((S.settings.project || {}).template || null); S.settings.project = j.project; S.settings.project.role = j.role; lastCfg = Date.now(); App.persist(); if (before !== JSON.stringify(j.project.events || null) + JSON.stringify(j.project.template || null) && App.onProject) App.onProject(); }
+  function applyProject(j) { const sig = (p) => JSON.stringify((p || {}).events || null) + JSON.stringify((p || {}).template || null) + JSON.stringify((p || {}).hapus || null); const before = sig(S.settings.project); S.settings.project = j.project; S.settings.project.role = j.role; lastCfg = Date.now(); App.persist(); if (before !== sig(j.project) && App.onProject) App.onProject(); }
   async function refresh() { const j = await call({ action: "auth" }); applyProject(j); return j; }
   async function test() { return refresh(); }
   async function login(id, pin) {

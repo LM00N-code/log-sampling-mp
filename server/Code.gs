@@ -9,9 +9,9 @@
  * Script Properties: CONFIG_ID (dibuat setup), MAX_PROJECTS (opsional, default 30).
  */
 
-var VERSION = 5;
+var VERSION = 6;
 var CONFIG_HEADER = ['id', 'nama', 'folder_id', 'spreadsheet_id', 'foto_folder_id', 'video_folder_id', 'salt', 'pin_tim_hash', 'pin_host_hash',
-  'izin_foto', 'izin_video', 'video_max_mb', 'link_video_luar', 'aktif', 'dibuat', 'perangkat_pembuat', 'catatan', 'lokasi_json', 'tim_json', 'opsi_json', 'template_json', 'events_json'];
+  'izin_foto', 'izin_video', 'video_max_mb', 'link_video_luar', 'aktif', 'dibuat', 'perangkat_pembuat', 'catatan', 'lokasi_json', 'tim_json', 'opsi_json', 'template_json', 'events_json', 'hapus_json'];
 var LOK_RE = /^[A-Z0-9]{1,8}$/;
 var META = ['kunci', 'diperbarui_lokal', 'diterima_server', 'perangkat', 'dihapus'];
 var ID_RE = /^[A-Z0-9][A-Z0-9-]{2,23}$/;
@@ -59,6 +59,7 @@ function doPost(e) {
           case 'photo': out = a.p.izin_foto === 'ya' ? photo_(a.p, req) : { ok: false, error: 'PHOTO_DISABLED' }; break;
           case 'initVideo': out = a.p.izin_video === 'ya' ? initVideo_(a.p, req) : { ok: false, error: 'VIDEO_DISABLED' }; break;
           case 'finalizeVideo': out = finalizeVideo_(a.p, req); break;
+          case 'deleteEvents': out = a.role === 'host' ? deleteEvents_(a.p, req) : { ok: false, error: 'HOST_ONLY' }; break;
           case 'jadwal': out = jadwal_(a.p, req); break;
           case 'dashboard': out = a.role === 'host' ? dashboard_(a.p) : { ok: false, error: 'HOST_ONLY' }; break;
           default: out = { ok: false, error: 'UNKNOWN_ACTION' };
@@ -178,7 +179,7 @@ function updateConfig_(p, c) {
 
 function publicProject_(p, role) {
   var o = { id: p.id, nama: p.nama, izin_foto: p.izin_foto === 'ya', izin_video: p.izin_video === 'ya', video_max_mb: Number(p.video_max_mb) || 1024, link_video_luar: p.link_video_luar || '',
-    lokasi: parse_(p.lokasi_json), tim: parse_(p.tim_json) || [], tampil_video: (parse_(p.opsi_json) || {}).tampil_video !== false, template: parse_(p.template_json), events: parse_(p.events_json) || [] };
+    lokasi: parse_(p.lokasi_json), tim: parse_(p.tim_json) || [], tampil_video: (parse_(p.opsi_json) || {}).tampil_video !== false, template: parse_(p.template_json), events: parse_(p.events_json) || [], hapus: parse_(p.hapus_json) || [] };
   if (role === 'host') { o.spreadsheetUrl = 'https://docs.google.com/spreadsheets/d/' + p.spreadsheet_id; o.folderUrl = 'https://drive.google.com/drive/folders/' + p.folder_id; }
   return o;
 }
@@ -187,13 +188,16 @@ function publicProject_(p, role) {
 function sync_(p, req) {
   var recs = req.records || [];
   if (!Array.isArray(recs) || recs.length > MAX_BATCH) return { ok: false, error: 'BAD_BATCH' };
-  var ss = SpreadsheetApp.openById(p.spreadsheet_id), lock = LockService.getScriptLock(), acks = [], cache = {};
+  var ss = SpreadsheetApp.openById(p.spreadsheet_id), lock = LockService.getScriptLock(), acks = [], cache = {}, gone = {};
+  (parse_(p.hapus_json) || []).forEach(function (c) { gone[c] = 1; });
   lock.waitLock(25000);
   try {
     recs.forEach(function (r) {
       try {
         if (!TABLE_RE.test(String(r.table))) throw new Error('nama tabel tidak valid');
         var key = String(r.key || ''); if (!key || key.length > 120) throw new Error('kunci tidak valid');
+        var evc = String((r.row && r.row.kode_event) || (r.table === 'event' ? key : ''));
+        if (gone[evc]) { acks.push({ key: r.table + '|' + key, ok: true, skipped: true }); return; }
         var cols = Object.keys(r.row || {}).filter(function (k) { return /^[A-Za-z0-9_]{1,40}$/.test(k); });
         var ctx = cache[r.table] || (cache[r.table] = loadTable_(ss, r.table.toUpperCase(), cols));
         ensureCols_(ctx, cols);
@@ -242,6 +246,37 @@ function jadwal_(p, req) {
     if (dirty) sh.getRange(2, 1, rows.length, JD_HEAD.length).setNumberFormat('@').setValues(rows);
   } finally { lock.releaseLock(); }
   return { ok: true, rejected: rejected, entries: rows.map(function (r) { return { nama: r[1], tanggal: r[2], status: r[3], mulai: r[4], selesai: r[5], updated: r[6] }; }) };
+}
+
+/* ================= Hapus event (host) ================= */
+function deleteEvents_(p, req) {
+  var codes = req.all ? null : req.codes;
+  if (!req.all && (!Array.isArray(codes) || !codes.length || codes.length > 200)) return { ok: false, error: 'BAD_EVENTS' };
+  var ss = SpreadsheetApp.openById(p.spreadsheet_id), lock = LockService.getScriptLock(), marked = 0, want = {};
+  if (codes) codes.forEach(function (c) { c = String(c || '').toUpperCase(); if (/^E\d{2,3}$/.test(c)) want[c] = 1; });
+  lock.waitLock(25000);
+  try {
+    var sh0 = configSheet_(), cur = readProjects_(sh0).filter(function (r) { return r.id === p.id; })[0];
+    if (!cur) return { ok: false, error: 'NOT_FOUND' };
+    if (req.all) (parse_(cur.events_json) || []).forEach(function (x) { if (x && x.code) want[x.code] = 1; });
+    ss.getSheets().forEach(function (sh) {
+      if (sh.getName() === 'JADWAL' || sh.getLastRow() < 2) return;
+      var v = sh.getDataRange().getValues(), h = v[0].map(String), ce = h.indexOf('kode_event'), ck = sh.getName() === 'EVENT' ? h.indexOf('kunci') : -1;
+      if (ce < 0 && ck < 0) return;
+      if (req.all) v.slice(1).forEach(function (r) { var c = String(ce >= 0 ? r[ce] : r[ck]); if (/^E\d{2,3}$/.test(c)) want[c] = 1; });
+      var cd = h.indexOf('dihapus');
+      if (cd < 0) { cd = h.length; sh.getRange(1, cd + 1).setValue('dihapus'); }
+      var col = sh.getRange(2, cd + 1, v.length - 1, 1).getValues(), ch = false;
+      v.slice(1).forEach(function (r, i) { var c = String(ce >= 0 && r[ce] !== '' ? r[ce] : ck >= 0 ? r[ck] : ''); if (want[c] && col[i][0] !== 'ya') { col[i][0] = 'ya'; ch = true; marked++; } });
+      if (ch) sh.getRange(2, cd + 1, col.length, 1).setValues(col);
+    });
+    var hapus = parse_(cur.hapus_json) || [];
+    Object.keys(want).forEach(function (c) { if (hapus.indexOf(c) < 0) hapus.push(c); });
+    cur.hapus_json = JSON.stringify(hapus.slice(-500));
+    cur.events_json = JSON.stringify((parse_(cur.events_json) || []).filter(function (x) { return !want[x.code]; }));
+    sh0.getRange(cur._row, 1, 1, CONFIG_HEADER.length).setValues([CONFIG_HEADER.map(function (h) { return cur[h]; })]);
+    return { ok: true, role: 'host', deleted: Object.keys(want), marked: marked, project: publicProject_(cur, 'host') };
+  } finally { lock.releaseLock(); }
 }
 
 /* ================= Foto ================= */
