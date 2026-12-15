@@ -264,3 +264,48 @@ html{font-size:100%}
 /* Angka: Instrument Sans dengan angka berlebar sama (nol polos, tetap rata saat berubah) */
 .mono,.code,.time,#timerbar .big,#timerbar .sub,.ivhead b,.ivrow b,.ivjump button,.chips button,td.n,th.n,input,select,.logl,.tally button span,.sync,.sync>span,#runoffClock{font-variant-numeric:tabular-nums}
 .code{letter-spacing:0}
+/* Jadwal */
+.jdtop{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}.jdtop p{margin:0;font-size:0.8125rem}
+.jdme{display:flex;align-items:center;gap:8px}.jdme label{margin:0}.jdme select{flex:1}
+.jdnav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 8px}.jdnav b{font-variant-numeric:tabular-nums}
+.jdnav .icbtn{width:44px;height:44px}
+table.jd{border-collapse:separate;border-spacing:3px;width:100%;table-layout:fixed;min-width:340px}
+table.jd th,table.jd td{padding:0;border:0;text-align:center;font-variant-numeric:tabular-nums}
+table.jd thead th{font:500 0.75rem/1.3 "Instrument Sans";color:var(--mut);padding-bottom:2px}
+table.jd thead th b{font-size:0.875rem;color:var(--tx)}
+table.jd thead th.today{color:var(--pri)}table.jd thead th.today b{color:var(--pri)}
+table.jd .jdn{width:76px;text-align:start;font:500 0.8125rem/1.25 "Instrument Sans";color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-inline-end:4px}
+table.jd tr.me .jdn{font-weight:700;color:var(--pri)}
+.jc{width:100%;min-width:36px;height:44px;padding:0;border-radius:8px;border:1px solid var(--bd);background:var(--s-low);color:var(--tx);display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:0;font:600 0.75rem/1.15 "Instrument Sans";font-variant-numeric:tabular-nums}
+.jc.ro{border-style:dashed}
+.jc.g{background:color-mix(in srgb,var(--ok) 32%,var(--s-lowest));border-color:color-mix(in srgb,var(--ok) 70%,transparent);color:var(--ok-tx)}
+.jc.y{background:color-mix(in srgb,var(--warn) 34%,var(--s-lowest));border-color:color-mix(in srgb,var(--warn) 75%,transparent);color:var(--tx)}
+.jc.sel{outline:2px solid var(--pri);outline-offset:1px}
+.jc .ic.sm{width:20px;height:20px}
+.jdsum td{font:600 0.75rem "Instrument Sans";color:var(--mut);padding-top:2px}.jdsum .jdn{color:var(--mut)}
+.jdleg{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:0.8125rem;color:var(--mut)}
+.jdleg span{display:inline-flex;align-items:center;gap:6px}
+.jc.mini{width:30px;min-width:30px;height:22px;border-radius:6px;font-size:0.6875rem;font-style:normal}.jc.mini .ic.sm{width:14px;height:14px}
+.jdedit{margin-top:12px;padding:12px;border:1px solid var(--bd);border-radius:var(--r-md);background:var(--s-low)}.jdedit p{margin:0 0 8px}
+.jopt{flex:1}.jopt.on.g{background:color-mix(in srgb,var(--ok) 32%,var(--s-lowest));border-color:var(--ok);color:var(--ok-tx)}.jopt.on.y{background:color-mix(in srgb,var(--warn) 34%,var(--s-lowest));border-color:var(--warn)}
+.jdst{margin:10px 0 0;font-size:0.8125rem}
+table.jd th{min-width:0;white-space:nowrap}table.jd tbody th,table.jd tbody td{vertical-align:middle}
+.jdme .seg{flex:none}
+.jdcal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.jdwd{font:500 0.75rem "Instrument Sans";color:var(--mut);text-align:center;padding-bottom:2px}
+.jdday{height:58px;padding:4px 3px;border-radius:8px;border:1px solid var(--bd);background:var(--s-low);color:var(--tx);display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:2px;min-width:0}
+.jdday.out{opacity:.45}
+.jdday .dn{font:600 0.875rem/1 "Instrument Sans";font-variant-numeric:tabular-nums}
+.jdday.today .dn{color:var(--pri)}.jdday.today{border-color:var(--pri)}
+.jdday.sel{outline:2px solid var(--pri);outline-offset:1px}
+.jdday.mine-g{background:color-mix(in srgb,var(--ok) 14%,var(--s-low))}.jdday.mine-y{background:color-mix(in srgb,var(--warn) 16%,var(--s-low))}
+.jdday .bars{display:flex;gap:2px;justify-content:center;flex-wrap:wrap;max-width:100%}
+.jdday .bars i{width:5px;height:12px;border-radius:2px;background:var(--s-high);border:1px solid var(--bd)}
+.jdday .bars i.g{background:var(--ok);border-color:var(--ok)}.jdday .bars i.y{background:var(--warn);border-color:var(--warn)}
+.jdday .cnt{font:600 0.6875rem/1 "Instrument Sans";color:var(--mut);font-variant-numeric:tabular-nums}
+.jdlist{margin-top:12px;display:flex;flex-direction:column;gap:4px}.jdlist p{margin:0 0 4px}
+.jdrow{display:flex;align-items:center;gap:10px;justify-content:flex-start;width:100%;padding:8px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--s-low);font:500 0.875rem "Instrument Sans";color:var(--tx);white-space:normal}
+.jdrow .nm{flex:1;text-align:start;min-width:0;overflow:hidden;text-overflow:ellipsis}.jdrow .st{color:var(--mut);font-variant-numeric:tabular-nums}
+.jdrow.me .nm{font-weight:700;color:var(--pri)}.jdrow.sel{outline:2px solid var(--pri);outline-offset:1px}.jdrow.ro{border-style:dashed}
+.jdst:empty{display:none}
+.petchips button{padding:6px 12px;min-height:36px;font:500 0.875rem "Instrument Sans"}.petchips .ic.sm{width:16px;height:16px}

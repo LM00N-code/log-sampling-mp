@@ -36,7 +36,7 @@ function defaultState() {
       device: "HP-" + Math.random().toString(36).slice(2, 6).toUpperCase(),
       endpoint: "", pin: "", project: null, localMode: false,
     },
-    events: {}, lokasi: {}, fb: {}, ah: {}, insiden: [], foto: [], traffic: {}, sync: { sent: {} }, videoUploads: {},
+    events: {}, lokasi: {}, fb: {}, ah: {}, insiden: [], foto: [], traffic: {}, jadwal: {}, sync: { sent: {} }, videoUploads: {},
   };
 }
 let S = defaultState();
@@ -87,6 +87,7 @@ async function addName(n) {
   } else if (!S.settings.nama.includes(n)) S.settings.nama.push(n);
   save();
 }
+function petugasOf(L) { if (!Array.isArray(L.petugas)) L.petugas = [...new Set([L.petSampel, L.petData].filter(Boolean))]; return L.petugas; }
 function personSelect(bind, val) {
   const names = teamNames(), list = val && !names.includes(val) ? [val, ...names] : names;
   return `<select data-bind="${bind}" data-person="1"><option value=""></option>${list.map((n) => `<option ${n === val ? "selected" : ""}>${esc(n)}</option>`).join("")}${canEditLists() ? `<option value="__new__">+ Nama lain…</option>` : ""}</select>`;
@@ -148,7 +149,7 @@ function targetIso(L, c) { return L.runoffMulai ? new Date(new Date(L.runoffMula
 /* ================= Tabel (sumber tunggal untuk CSV dan sinkronisasi) ================= */
 const COLS = {
   event: ["kode_event", "jenis", "tanggal", "jam_hujan_mulai", "jam_hujan_berhenti", "kondisi_hujan", "ADD_hari", "status", "catatan"],
-  lokasi: ["kode_lokasi", "kode_event", "lokasi", "titik", "petugas_sampel", "petugas_data", "lintang", "bujur", "akurasi_m", "jam_runoff_mulai", "jam_runoff_berhenti", "kondisi_aliran", "kondisi_permukaan", "kondisi_traffic", "verifikasi_catchment", "ada_kendaraan_kontrol", "nama_file_video", "jam_video_mulai", "jam_video_selesai", "status_video", "link_video", "catatan"],
+  lokasi: ["kode_lokasi", "kode_event", "lokasi", "titik", "petugas_lapangan", "lintang", "bujur", "akurasi_m", "jam_runoff_mulai", "jam_runoff_berhenti", "kondisi_aliran", "kondisi_permukaan", "kondisi_traffic", "verifikasi_catchment", "ada_kendaraan_kontrol", "nama_file_video", "jam_video_mulai", "jam_video_selesai", "status_video", "link_video", "catatan"],
   interval: ["kode_sampel_MP", "kode_sampel_TSS", "kode_event", "lokasi", "interval", "jam_target", "jam_aktual", "jam_diedit", "pH", "EC_uS_cm", "turbidity_NTU", "V_L", "t_detik", "Q_L_detik", "botol_MP", "botol_TSS", "catatan"],
   field_blank: ["kode", "kode_event", "lokasi", "jam_dibuat", "volume_mL", "alat_dibilas", "catatan"],
   air_hujan: ["kode", "kode_event", "lokasi_collector", "jam_buka", "jam_tutup", "durasi_menit", "volume_aktual_mL", "alat", "diameter_cm", "luas_cm2", "curah_hujan_mm", "intensitas_mm_jam", "catatan"],
@@ -180,7 +181,7 @@ function records() {
   const R = [], add = (table, key, row, updated) => R.push({ table, key, row, updated: updated || "" });
   Object.values(S.events).forEach((e) => add("event", e.code, { kode_event: e.code, jenis: e.jenis, tanggal: e.tanggal, jam_hujan_mulai: fmtT(e.hujanMulai), jam_hujan_berhenti: fmtT(e.hujanBerhenti), kondisi_hujan: e.hujan, ADD_hari: num(e.add), status: e.status, catatan: e.catatan }, e.updated));
   Object.values(S.lokasi).forEach((L) => {
-    add("lokasi", L.id, { kode_lokasi: L.id, kode_event: L.ev, lokasi: L.lok, titik: lokInfo(L.lok).titik, petugas_sampel: L.petSampel, petugas_data: L.petData, lintang: L.gps ? L.gps.lat : null, bujur: L.gps ? L.gps.lon : null, akurasi_m: L.gps ? L.gps.acc : null, jam_runoff_mulai: fmtT(L.runoffMulai), jam_runoff_berhenti: fmtT(L.runoffBerhenti), ada_kendaraan_kontrol: isKontrol(L.lok) ? (L.adaKendaraan ? "ya" : "tidak") : "", nama_file_video: isKontrol(L.lok) ? "" : videoName(L.ev, L.lok), jam_video_mulai: fmtT(L.vidMulai), jam_video_selesai: fmtT(L.vidSelesai), status_video: isKontrol(L.lok) ? "" : L.video, link_video: L.link, ...kondisiRow(L) }, L.updated);
+    add("lokasi", L.id, { kode_lokasi: L.id, kode_event: L.ev, lokasi: L.lok, titik: lokInfo(L.lok).titik, petugas_lapangan: petugasOf(L).join(", "), lintang: L.gps ? L.gps.lat : null, bujur: L.gps ? L.gps.lon : null, akurasi_m: L.gps ? L.gps.acc : null, jam_runoff_mulai: fmtT(L.runoffMulai), jam_runoff_berhenti: fmtT(L.runoffBerhenti), ada_kendaraan_kontrol: isKontrol(L.lok) ? (L.adaKendaraan ? "ya" : "tidak") : "", nama_file_video: isKontrol(L.lok) ? "" : videoName(L.ev, L.lok), jam_video_mulai: fmtT(L.vidMulai), jam_video_selesai: fmtT(L.vidSelesai), status_video: isKontrol(L.lok) ? "" : L.video, link_video: L.link, ...kondisiRow(L) }, L.updated);
     ivList(L.ev, L.lok).forEach((c) => {
       const x = L.intervals[c] || {}, q = num(x.V) && num(x.t) ? num(x.V) / num(x.t) : null, code = sampleCode(L.ev, L.lok, c), T = tpl();
       const row = { kode_sampel: code };
@@ -300,7 +301,7 @@ function renderHeader() {
   $("#modeTxt").innerHTML = `<div class="sync"><span>${projTxt}</span><button class="dotchip" data-act="show-log"><i class="dot ${dot}"></i>${label}</button></div>`;
   $("#navProj").textContent = (pj ? pj.nama + " · " + pj.id : "Mode lokal");
   $("#navStatus").innerHTML = `<button class="dotchip" data-act="show-log" style="color:var(--tx)"><i class="dot ${dot}"></i>${label}</button><span class="code" style="color:var(--mut)">${esc(S.settings.device)}</span>`;
-  const TITLES = { lapangan: "Lapangan", event: "Event", traffic: "Counting", data: "Data", pantau: "Pantau", setelan: "Setelan" };
+  const TITLES = { lapangan: "Lapangan", event: "Event", traffic: "Counting", jadwal: "Jadwal", pantau: "Pantau", setelan: "Setelan" };
   const ev = S.settings.cur.ev;
   $("#ctx").innerHTML = `<span class="t">${TITLES[tab] || ""}</span>${ev && (tab === "lapangan" || tab === "traffic") ? `<span class="s">/</span><span class="e">${esc(ev)} · ${esc(curLok())}</span>${lokInfo(curLok()).titik ? `<span class="pill">${esc(lokInfo(curLok()).titik)}</span>` : ""}` : ""}`;
   const dark = document.documentElement.dataset.theme === "dark";
@@ -328,10 +329,8 @@ function renderLapangan() {
   let h = "";
   if (!Sync.enabled()) h += `<div class="banner">Mode lokal — data hanya di HP ini.</div>`;
   h += `<div class="card"><h2>${esc(e.code)} · ${lok} ${ft ? '<span class="pill warn">FULL-TIME</span>' : ""}</h2>
-    <div class="grid">
-      <div><label>Petugas sampel</label>${personSelect(`lokasi:${L.id}:petSampel`, L.petSampel)}</div>
-      <div><label>Petugas data</label>${personSelect(`lokasi:${L.id}:petData`, L.petData)}</div>
-    </div>
+    <label>Petugas lapangan</label>${(() => { const sel = petugasOf(L), all = [...new Set([...teamNames(), ...sel])];
+      return `<div class="chips petchips" role="group" aria-label="Petugas lapangan">${all.map((n) => `<button data-act="pet-toggle" data-n="${esc(n)}" class="${sel.includes(n) ? "on" : ""}" aria-pressed="${sel.includes(n)}">${sel.includes(n) ? ic("check_circle", "sm") : ""}${esc(n)}</button>`).join("")}${canEditLists() ? `<button data-act="pet-new">${ic("add", "sm")}Nama lain</button>` : ""}</div>${all.length ? "" : `<p class="muted" style="margin:4px 0 0">Belum ada nama tim.</p>`}`; })()}
     <div class="btnrow" style="padding-top:12px;border-top:1px solid var(--bd)"><div class="muted code" style="flex:2">${L.gps ? `${L.gps.lat.toFixed(6)}, ${L.gps.lon.toFixed(6)} ±${L.gps.acc} m` : "GPS belum diambil"}</div><button data-act="gps">${ic("my_location", "sm")}Ambil GPS</button></div>
   </div>`;
   h += `<div class="card"><h2>Sampling<span class="mono muted" style="margin-left:auto;font-weight:500" id="runoffClock">${L.runoffMulai ? fmtDur(((L.runoffBerhenti ? new Date(L.runoffBerhenti) : Date.now()) - new Date(L.runoffMulai)) / 1000) : "00:00"}</span></h2>`;
@@ -520,9 +519,9 @@ function statusText(kind) {
   if (kind === "merah") return `*Status MERAH — event berjalan*\nEvent: ${e.code} (${e.jenis})\nJam hujan mulai: ${fmtHM(e.hujanMulai) || "____"}\n${lokList().map((l) => `Sampling ${l} mulai: ${L(l) && L(l).runoffMulai ? fmtHM(L(l).runoffMulai) : "____"}`).join("\n")}\nFB: ${lokList().map((l) => (S.fb[`${e.code}-FB-${l}`] || {}).jam ? l + " ✔" : l + " –").join(", ")}\nAir hujan: ${(S.ah[e.code + "-AH"] || {}).buka ? "dibuka " + fmtHM(S.ah[e.code + "-AH"].buka) : "belum"}`;
   return `*Status SELESAI — ${e.code}*\n${lokList().map((l) => { const x = L(l), list = ivList(e.code, l), d = x ? list.filter((c) => x.intervals[c] && x.intervals[c].aktual).length : 0; return `${l}: ${d}/${list.length} botol${x && x.runoffBerhenti ? ", sampling berhenti " + fmtHM(x.runoffBerhenti) : ""}`; }).join("\n")}\nInsiden: ${S.insiden.filter((i) => i.ev === e.code).length}\nVideo: ${lokList().filter((l) => !isKontrol(l)).map((l) => l + " " + ((L(l) || {}).video === "Sudah di folder dosen" ? "di folder dosen" : "belum dipindah")).join(", ")}`;
 }
-function renderData() {
-  const T = tables(), st = Sync.status;
-  return `<div class="card"><h2>Sinkronisasi</h2>
+function renderSyncCard() {
+  const st = Sync.status;
+  return `<div class="card" id="syncCard"><h2>Sinkronisasi</h2>
     ${Sync.enabled() ? `<table>
       <tr><td>Data menunggu</td><td class="n"><b>${st.pendingData}</b></td></tr>
       <tr><td>Foto menunggu</td><td class="n"><b>${st.pendingFoto}</b>${st.failedFoto ? ` (${st.failedFoto} perlu dicek)` : ""}</td></tr>
@@ -530,8 +529,11 @@ function renderData() {
       ${st.lastError ? `<tr><td>Error terakhir</td><td class="n" style="color:var(--err)">${esc(st.lastError)}</td></tr>` : ""}
     </table><button class="pri" style="margin-top:8px;width:100%" data-act="sync-now" ${st.running ? "disabled" : ""}>${st.running ? "Mengirim…" : "Kirim"}</button>`
     : `<p class="muted">Mode lokal.</p>`}
-  </div>
-  <div class="card"><h2>Ekspor CSV</h2>
+  </div>`;
+}
+function renderDataCards() {
+  const T = tables();
+  return `<div class="card"><h2>Ekspor CSV</h2>
     <table><tr><th>Tabel</th><th class="n">Baris</th><th></th></tr>${Object.keys(T).map((k) => `<tr><td>${k}</td><td class="n">${T[k].length - 1}</td><td><button class="sm" data-act="csv" data-t="${k}">Unduh</button></td></tr>`).join("")}</table></div>
   <div class="card"><h2>Cadangan</h2>
     
@@ -545,10 +547,108 @@ function renderData() {
     <div class="btnrow"><button class="bad" data-act="del-event">Hapus event ${esc(S.settings.cur.ev)}</button><button class="bad" data-act="wipe">Hapus semua data</button></div></div>`;
 }
 
+/* ================= Tab: Jadwal ================= */
+const jd = { start: null, sel: null, mode: "", loading: false, err: "", last: 0, unsupported: false };
+const HARI = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+const fmtTgl = new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long" });
+const fmtTglPendek = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short" });
+function ymd(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+function weekStart(d) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+function jdDays() { const s = jd.start || weekStart(new Date()); return [...Array(7)].map((_, i) => new Date(s.getFullYear(), s.getMonth(), s.getDate() + i)); }
+function jdKey(n, d) { return n + "|" + d; }
+function jdGet(n, d) { const x = (S.jadwal || {})[jdKey(n, d)]; return x && x.status ? x : null; }
+function jdCanEdit(n) { return canEditLists() || n === S.settings.saya; }
+function jdHM(t) { const [h, m] = String(t || "").split(":"); return String(+h) + (m && m !== "00" ? "." + m : ""); }
+function jdDesc(x) { return !x ? "belum diisi" : x.status === "full" ? "bisa seharian" : `bisa ${x.mulai}–${x.selesai}`; }
+function jdSet(n, d, status, mulai, selesai) {
+  S.jadwal = S.jadwal || {};
+  S.jadwal[jdKey(n, d)] = { nama: n, tanggal: d, status, mulai: status === "jam" ? mulai : "", selesai: status === "jam" ? selesai : "", updated: nowIso(), pending: true };
+  Store.save(S); jdSync(true);
+}
+async function jdSync(force) {
+  if (!Sync.enabled() || jd.loading || jd.unsupported || !navigator.onLine) return;
+  const pend = Object.values(S.jadwal || {}).filter((x) => x.pending);
+  if (!force && !pend.length && Date.now() - jd.last < 30000) return;
+  jd.loading = true;
+  try {
+    const j = await Sync.call({ action: "jadwal", set: pend.map(({ nama, tanggal, status, mulai, selesai, updated }) => ({ nama, tanggal, status, mulai, selesai, updated })) });
+    (j.entries || []).forEach((r) => { const k = jdKey(r.nama, r.tanggal), loc = S.jadwal[k]; if (loc && loc.pending && loc.updated > r.updated) return; S.jadwal[k] = Object.assign({}, r, { pending: false }); });
+    (j.rejected || []).forEach((k) => { if (S.jadwal[k]) S.jadwal[k].pending = false; });
+    jd.err = (j.rejected || []).length ? "Sebagian jadwal ditolak server (nama tidak ada di daftar tim)" : "";
+    jd.last = Date.now();
+  } catch (x) {
+    if (x.code === "UNKNOWN_ACTION") { jd.unsupported = true; jd.err = "Server belum mendukung jadwal. Jadwal hanya tersimpan di HP ini."; } else jd.err = "Jadwal belum tersinkron: " + x.message;
+  }
+  jd.loading = false; Store.save(S);
+  if (tab === "jadwal" && !document.activeElement.matches("input,textarea,select")) render();
+}
+function jdMonthStart() { const b = jd.month || new Date(); return new Date(b.getFullYear(), b.getMonth(), 1); }
+function jdMonth(names, me, today) {
+  const m0 = jdMonthStart(), m1 = new Date(m0.getFullYear(), m0.getMonth() + 1, 0), cells = [];
+  for (let d = weekStart(m0); d <= m1 || d.getDay() !== 1; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) cells.push(d);
+  const fmtBulan = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric" });
+  let h = `<div class="jdnav"><button class="icbtn" data-act="jd-month" data-d="-1" aria-label="Bulan sebelumnya">${ic("chevron_left")}</button>
+    <b>${fmtBulan.format(m0)}</b>
+    <button class="icbtn" data-act="jd-month" data-d="1" aria-label="Bulan berikutnya">${ic("chevron_right")}</button></div>
+    <div class="jdcal">${["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"].map((x) => `<div class="jdwd" aria-hidden="true">${x}</div>`).join("")}
+    ${cells.map((d) => {
+      const ds = ymd(d), out = d.getMonth() !== m0.getMonth(), xs = names.map((n) => jdGet(n, ds)), c = xs.filter(Boolean).length, mine = me ? jdGet(me, ds) : null;
+      const lab = `${fmtTgl.format(d)}: ${c} dari ${names.length} orang bisa${me ? ", kamu " + jdDesc(mine) : ""}`;
+      return `<button class="jdday${out ? " out" : ""}${ds === today ? " today" : ""}${jd.day === ds ? " sel" : ""}${mine ? " mine-" + (mine.status === "full" ? "g" : "y") : ""}" data-act="jd-day" data-d="${ds}" aria-label="${esc(lab)}" aria-pressed="${jd.day === ds}">
+        <span class="dn">${d.getDate()}</span><span class="bars">${xs.map((x) => `<i class="${x ? (x.status === "full" ? "g" : "y") : ""}"></i>`).join("")}</span><span class="cnt">${c ? c + "/" + names.length : ""}</span></button>`;
+    }).join("")}</div>`;
+  if (jd.day) {
+    const dt = new Date(jd.day + "T00:00:00");
+    h += `<div class="jdlist"><p><b>${fmtTgl.format(dt)}</b></p>${names.map((n) => {
+      const x = jdGet(n, jd.day), cls = x ? (x.status === "full" ? "g" : "y") : "", sel = jd.sel && jd.sel.n === n && jd.sel.d === jd.day ? " sel" : "";
+      const txt = !x ? "Belum diisi" : x.status === "full" ? "Seharian" : `${x.mulai}–${x.selesai}`;
+      const inner = `<span class="nm">${esc(n)}</span><span class="jc mini ${cls}">${x && x.status === "full" ? ic("check_circle", "sm") : ""}</span><span class="st">${txt}</span>`;
+      return jdCanEdit(n) ? `<button class="jdrow${n === me ? " me" : ""}${sel}" data-act="jd-cell" data-n="${esc(n)}" data-d="${jd.day}" aria-label="${esc(n + ", " + jdDesc(x))}">${inner}</button>` : `<div class="jdrow ro${n === me ? " me" : ""}">${inner}</div>`;
+    }).join("")}</div>`;
+  }
+  return h;
+}
+function renderJadwal() {
+  setTimeout(() => jdSync(false), 0);
+  const names = teamNames(), days = jdDays(), today = ymd(new Date()), me = S.settings.saya || "";
+  let h = `<div class="card"><h2>Jadwal ketersediaan</h2>`;
+  if (!names.length) return h + `<p class="muted">Belum ada nama anggota. ${canEditLists() ? "Tambahkan di Setelan → Tim." : "Host belum menambahkan nama tim."}</p></div>`;
+  const s = days[0], e = days[6], month = S.settings.jdView === "month";
+  h += `<div class="jdtop"><div class="jdme"><label for="jdSaya">Saya</label><select id="jdSaya">${opts(names, me)}</select>
+    <div class="chips seg" role="group" aria-label="Tampilan jadwal"><button data-act="jd-view" data-v="week" class="${month ? "" : "on"}" aria-pressed="${!month}">Minggu</button><button data-act="jd-view" data-v="month" class="${month ? "on" : ""}" aria-pressed="${month}">Bulan</button></div></div></div>`;
+  if (month) h += jdMonth(names, me, today);
+  else h += `<div class="jdnav"><button class="icbtn" data-act="jd-week" data-d="-7" aria-label="Minggu sebelumnya">${ic("chevron_left")}</button>
+    <b>${fmtTglPendek.format(s)} – ${fmtTglPendek.format(e)} ${e.getFullYear()}</b>
+    <button class="icbtn" data-act="jd-week" data-d="7" aria-label="Minggu berikutnya">${ic("chevron_right")}</button></div>
+    <div class="tscroll"><table class="jd"><thead><tr><th class="jdn">Nama</th>${days.map((d) => `<th class="${ymd(d) === today ? "today" : ""}">${HARI[d.getDay()]}<br><b>${d.getDate()}</b></th>`).join("")}</tr></thead><tbody>
+    ${names.map((n) => `<tr class="${n === me ? "me" : ""}"><th class="jdn" scope="row">${esc(n)}</th>${days.map((d) => {
+      const ds = ymd(d), x = jdGet(n, ds), cls = x ? (x.status === "full" ? "g" : "y") : "", sel = jd.sel && jd.sel.n === n && jd.sel.d === ds ? " sel" : "";
+      const inner = x ? (x.status === "full" ? ic("check_circle", "sm") : `<span>${jdHM(x.mulai)}</span><span>${jdHM(x.selesai)}</span>`) : "";
+      const lab = `${n}, ${fmtTgl.format(d)}: ${jdDesc(x)}`;
+      return `<td>${jdCanEdit(n) ? `<button class="jc ${cls}${sel}" data-act="jd-cell" data-n="${esc(n)}" data-d="${ds}" aria-label="${esc(lab)}">${inner}</button>` : `<span class="jc ${cls} ro" title="${esc(lab)}">${inner}</span>`}</td>`;
+    }).join("")}</tr>`).join("")}
+    <tr class="jdsum"><th class="jdn" scope="row">Bisa</th>${days.map((d) => { const c = names.filter((n) => jdGet(n, ymd(d))).length; return `<td class="n">${c}/${names.length}</td>`; }).join("")}</tr>
+    </tbody></table></div>`;
+  h += `<div class="jdleg"><span><i class="jc g mini">${ic("check_circle", "sm")}</i>Bisa seharian</span><span><i class="jc y mini">8–12</i>Bisa jam tertentu</span><span><i class="jc mini"></i>Belum diisi</span></div>`;
+  if (jd.sel) {
+    const { n, d } = jd.sel, x = jdGet(n, d), dt = new Date(d + "T00:00:00");
+    h += `<div class="jdedit"><p><b>${esc(n)}</b> · ${fmtTgl.format(dt)}</p>
+      <div class="btnrow"><button class="jopt g ${x && x.status === "full" ? "on" : ""}" data-act="jd-set" data-s="full">${ic("check_circle", "sm")}Bisa seharian</button>
+      <button class="jopt y ${jd.mode === "jam" ? "on" : ""}" data-act="jd-set" data-s="jam">${ic("timer", "sm")}Jam tertentu</button></div>
+      ${jd.mode === "jam" ? `<div class="grid" style="margin-top:8px"><div><label for="jdMulai">Dari</label><input type="time" id="jdMulai" value="${esc(x && x.mulai || "08:00")}"></div><div><label for="jdSelesai">Sampai</label><input type="time" id="jdSelesai" value="${esc(x && x.selesai || "12:00")}"></div></div>
+        <button class="pri" style="margin-top:8px;width:100%" data-act="jd-save-jam">Simpan jam</button>` : ""}
+      <div class="btnrow" style="margin-top:8px">${x ? `<button data-act="jd-set" data-s="">Kosongkan</button>` : ""}<button data-act="jd-close">Tutup</button></div></div>`;
+  }
+  const pend = Object.values(S.jadwal || {}).filter((x) => x.pending).length;
+  h += `<p class="muted jdst">${!S.settings.project ? "" : jd.err ? `<span style="color:var(--err)">${esc(jd.err)}</span>` : jd.loading ? "Menyinkronkan…" : pend ? pend + " perubahan menunggu dikirim" : jd.last ? "Tersinkron " + ago(new Date(jd.last).toISOString()) : ""}</p></div>`;
+  return h;
+}
+
 /* ================= Tab: Setelan ================= */
 function renderSetelan() {
   const s = S.settings;
   return `${renderProjectCard()}
+  ${renderSyncCard()}
   ${renderTimCard()}
   ${renderLokasiCard()}
   ${renderTemplateCard()}
@@ -561,6 +661,7 @@ function renderSetelan() {
     <label>Getar</label><select data-bind="set:getarTally">${[["0", "Mati"], ["30", "Lemah"], ["60", "Sedang"], ["100", "Kuat"]].map(([v, t]) => `<option value="${v}" ${String(s.getarTally) === v ? "selected" : ""}>${t}</option>`).join("")}</select>
     <label class="chk" style="margin-top:8px"><input type="checkbox" data-bind="set:bunyiTally" ${s.bunyiTally ? "checked" : ""}>Bunyi klik</label>
     <button class="sm" data-act="test-tally" style="margin-top:6px">Tes</button></div>
+  ${renderDataCards()}
   <details class="card"><summary><b>Lanjutan</b></summary>
     <label style="margin-top:8px">Alamat server</label><input data-bind="set:endpoint" value="${esc(s.endpoint)}" placeholder="${esc(CONFIG.SERVER_URL || "https://script.google.com/macros/s/…/exec")}">
     <label style="margin-top:8px">ID perangkat</label><input data-bind="set:device" value="${esc(s.device)}">
@@ -726,7 +827,7 @@ function needsOnboard() { return !S.settings.project && !S.settings.localMode; }
 function render() {
   mergeProjEvents();
   renderHeader();
-  const map = { lapangan: renderLapangan, event: renderEvent, traffic: renderTraffic, data: renderData, setelan: renderSetelan, pantau: renderPantau };
+  const map = { lapangan: renderLapangan, event: renderEvent, traffic: renderTraffic, jadwal: renderJadwal, setelan: renderSetelan, pantau: renderPantau };
   document.body.classList.toggle("onboard", needsOnboard());
   if (needsOnboard()) { $("#app").innerHTML = renderOnboard(); $("#timerbar").style.display = "none"; return; }
   $("#app").innerHTML = map[tab]();
@@ -778,6 +879,7 @@ document.addEventListener("change", (ev) => {
     const x = lokEdit[+el.dataset.lokI]; x[el.dataset.lokF] = el.type === "checkbox" ? el.checked : el.value.trim(); render(); return;
   }
   if (el.id === "dashAuto") { dash.auto = el.checked; render(); return; }
+  if (el.id === "jdSaya") { S.settings.saya = el.value; jd.sel = null; save(); render(); return; }
   if (el.id === "selEvent") { S.settings.cur.ev = el.value; save(); render(); }
   if (el.id === "selLok") { S.settings.cur.lok = el.value; save(); render(); }
 });
@@ -824,6 +926,16 @@ document.addEventListener("click", async (ev) => {
       S.settings.cur.ev = code; save(); tab = "event"; render(); toast(code + " dibuat"); break;
     }
     case "pick-event": S.settings.cur.ev = el.dataset.ev; save(); render(); break;
+    case "jd-week": { const b = jd.start || weekStart(new Date()); jd.start = new Date(b.getFullYear(), b.getMonth(), b.getDate() + +el.dataset.d); jd.sel = null; render(); break; }
+    case "jd-cell": { const n = el.dataset.n, d = el.dataset.d, x = jdGet(n, d); if (jd.sel && jd.sel.n === n && jd.sel.d === d) { jd.sel = null; render(); break; } jd.sel = { n, d }; jd.mode = x && x.status === "jam" ? "jam" : ""; render(); const ed = $(".jdedit"); if (ed) ed.scrollIntoView({ block: "nearest" }); break; }
+    case "jd-set": { if (!jd.sel) break; const s = el.dataset.s; if (s === "jam") { jd.mode = "jam"; render(); const m = $("#jdMulai"); if (m) m.focus(); break; } jdSet(jd.sel.n, jd.sel.d, s); jd.sel = null; jd.mode = ""; render(); toast(s ? "Bisa seharian tersimpan" : "Dikosongkan"); break; }
+    case "jd-save-jam": { const m = $("#jdMulai").value, s2 = $("#jdSelesai").value; if (!m || !s2 || m >= s2) { toast("Jam selesai harus setelah jam mulai"); break; } jdSet(jd.sel.n, jd.sel.d, "jam", m, s2); jd.sel = null; jd.mode = ""; render(); toast("Tersimpan: " + m + "–" + s2); break; }
+    case "jd-view": S.settings.jdView = el.dataset.v; jd.sel = null; save(); render(); break;
+    case "jd-month": { const b = jdMonthStart(); jd.month = new Date(b.getFullYear(), b.getMonth() + +el.dataset.d, 1); jd.day = null; jd.sel = null; render(); break; }
+    case "jd-day": jd.day = jd.day === el.dataset.d ? null : el.dataset.d; jd.sel = null; render(); break;
+    case "pet-toggle": { const L = ensureLok(e.code, lok), cur = petugasOf(L), n = el.dataset.n; L.petugas = cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n]; touch(L); save(); render(); break; }
+    case "pet-new": { const n = (prompt("Nama petugas:") || "").trim(); if (!n) break; await addName(n); const L = ensureLok(e.code, lok); if (!petugasOf(L).includes(n)) L.petugas = [...L.petugas, n]; touch(L); save(); render(); break; }
+    case "jd-close": jd.sel = null; jd.mode = ""; render(); break;
     case "stamp": { const r = resolve(el.dataset.target); r.obj[r.f] = nowIso(); touch(r.parent || r.obj); save(); buzz(40); render(); break; }
     case "edit-time": {
       const r = resolve(el.dataset.target), old = r.obj[r.f];
@@ -926,7 +1038,7 @@ document.addEventListener("click", async (ev) => {
     }
     case "wipe": {
       if (!confirm("Hapus SEMUA data di HP ini? Data di server tidak ikut terhapus.") || !confirm("Yakin? Data yang belum terkirim akan hilang.")) break;
-      const keep = S.settings; S = defaultState(); S.settings = Object.assign(S.settings, { nama: keep.nama, titik: keep.titik, device: keep.device, endpoint: keep.endpoint, pin: keep.pin, project: keep.project, localMode: keep.localMode, ahLok: keep.ahLok, jarak: keep.jarak, template: keep.template, lokasiList: keep.lokasiList });
+      const keep = S.settings, keepJd = S.jadwal; S = defaultState(); S.jadwal = keepJd || {}; S.settings = Object.assign(S.settings, { nama: keep.nama, titik: keep.titik, device: keep.device, endpoint: keep.endpoint, pin: keep.pin, project: keep.project, localMode: keep.localMode, ahLok: keep.ahLok, jarak: keep.jarak, template: keep.template, lokasiList: keep.lokasiList, saya: keep.saya });
       await Store.fotoClear(); Sync.setState(S); save(); render(); break;
     }
     case "test-tally": tallyFeedback(el); break;
@@ -1130,11 +1242,12 @@ function fillIcons(root) { (root || document).querySelectorAll("[data-ic]").forE
   applySetupHash();
   window.addEventListener("hashchange", () => { if (applySetupHash()) render(); });
   Store.onSaved = () => renderHeader();
-  Sync.init(S, records, () => { renderHeader(); if ($("#logModal") && $("#logModal").open) showLog(); if (tab === "data" && !document.activeElement.matches("input,textarea,select")) render(); });
+  Sync.init(S, records, () => { renderHeader(); if ($("#logModal") && $("#logModal").open) showLog(); if (tab === "setelan" && $("#syncCard")) { const c = $("#syncCard"), col = c.classList.contains("collapsed"); c.outerHTML = renderSyncCard(); if (col) $("#syncCard").classList.add("collapsed"); } });
   render();
   Store.save(S);
   if (Store.status.migrated) toast("Data v0.1 dipindahkan ke penyimpanan baru");
   setInterval(tick, 1000);
+  setInterval(() => { if (tab === "jadwal" || Object.values(S.jadwal || {}).some((x) => x.pending)) jdSync(false); }, 30000);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { wakeLock = null; tick(); Sync.schedule(500); } });
   window.addEventListener("online", renderHeader); window.addEventListener("offline", renderHeader);
   Sync.schedule(1500);

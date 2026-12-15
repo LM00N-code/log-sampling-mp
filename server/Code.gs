@@ -9,7 +9,7 @@
  * Script Properties: CONFIG_ID (dibuat setup), MAX_PROJECTS (opsional, default 30).
  */
 
-var VERSION = 4;
+var VERSION = 5;
 var CONFIG_HEADER = ['id', 'nama', 'folder_id', 'spreadsheet_id', 'foto_folder_id', 'video_folder_id', 'salt', 'pin_tim_hash', 'pin_host_hash',
   'izin_foto', 'izin_video', 'video_max_mb', 'link_video_luar', 'aktif', 'dibuat', 'perangkat_pembuat', 'catatan', 'lokasi_json', 'tim_json', 'opsi_json', 'template_json', 'events_json'];
 var LOK_RE = /^[A-Z0-9]{1,8}$/;
@@ -59,6 +59,7 @@ function doPost(e) {
           case 'photo': out = a.p.izin_foto === 'ya' ? photo_(a.p, req) : { ok: false, error: 'PHOTO_DISABLED' }; break;
           case 'initVideo': out = a.p.izin_video === 'ya' ? initVideo_(a.p, req) : { ok: false, error: 'VIDEO_DISABLED' }; break;
           case 'finalizeVideo': out = finalizeVideo_(a.p, req); break;
+          case 'jadwal': out = jadwal_(a.p, req); break;
           case 'dashboard': out = a.role === 'host' ? dashboard_(a.p) : { ok: false, error: 'HOST_ONLY' }; break;
           default: out = { ok: false, error: 'UNKNOWN_ACTION' };
         }
@@ -214,6 +215,35 @@ function sync_(p, req) {
   return { ok: true, acks: acks };
 }
 
+/* ================= Jadwal ketersediaan ================= */
+var JD_HEAD = ['kunci', 'nama', 'tanggal', 'status', 'mulai', 'selesai', 'diperbarui', 'perangkat'];
+function jadwal_(p, req) {
+  var set = req.set || [];
+  if (!Array.isArray(set) || set.length > 200) return { ok: false, error: 'BAD_BATCH' };
+  var tim = parse_(p.tim_json) || [], ss = SpreadsheetApp.openById(p.spreadsheet_id), lock = LockService.getScriptLock(), rejected = [], rows = [];
+  var HM = /^\d{2}:\d{2}$/, dev = device_(req);
+  lock.waitLock(25000);
+  try {
+    var sh = ss.getSheetByName('JADWAL');
+    if (!sh) { sh = ss.insertSheet('JADWAL'); sh.getRange(1, 1, 1, JD_HEAD.length).setValues([JD_HEAD]); sh.setFrozenRows(1); }
+    var n = sh.getLastRow(), idx = {}, dirty = false;
+    rows = n >= 2 ? sh.getRange(2, 1, n - 1, JD_HEAD.length).getDisplayValues() : [];
+    rows.forEach(function (r, i) { idx[r[0]] = i; });
+    set.forEach(function (x) {
+      var nama = String(x.nama || '').trim().slice(0, 40), tgl = String(x.tanggal || ''), st = String(x.status || ''), m = String(x.mulai || ''), s = String(x.selesai || ''), up = String(x.updated || '').slice(0, 30);
+      var key = nama + '|' + tgl;
+      if (!nama || !/^\d{4}-\d{2}-\d{2}$/.test(tgl) || ['full', 'jam', ''].indexOf(st) < 0 || (tim.length && tim.indexOf(nama) < 0) || (st === 'jam' && !(HM.test(m) && HM.test(s) && m < s))) { rejected.push(key); return; }
+      if (st !== 'jam') { m = ''; s = ''; }
+      var row = [key, nama, tgl, st, m, s, up, dev];
+      if (key in idx) { if (rows[idx[key]][6] > up) return; rows[idx[key]] = row; }
+      else { idx[key] = rows.length; rows.push(row); }
+      dirty = true;
+    });
+    if (dirty) sh.getRange(2, 1, rows.length, JD_HEAD.length).setNumberFormat('@').setValues(rows);
+  } finally { lock.releaseLock(); }
+  return { ok: true, rejected: rejected, entries: rows.map(function (r) { return { nama: r[1], tanggal: r[2], status: r[3], mulai: r[4], selesai: r[5], updated: r[6] }; }) };
+}
+
 /* ================= Foto ================= */
 function photo_(p, req) {
   var id = String(req.mediaId || '');
@@ -287,7 +317,7 @@ function dashboard_(p) {
   function E(code) { return map[code] || (map[code] = { code: code, lokasi: {}, insiden: 0 }); }
   function Lk(code, l) { var e = E(code); return e.lokasi[l] || (e.lokasi[l] = { lok: l, botol: 0, total: 0, foto: 0, fb: '', runoff: '', berhenti: '', petugas: '', update: '', video: '' }); }
   ev.forEach(function (r) { var e = E(r.kode_event || r.kunci); e.jenis = r.jenis; e.tanggal = r.tanggal; e.hujanMulai = r.jam_hujan_mulai; e.hujanBerhenti = r.jam_hujan_berhenti; e.status = r.status; e.kondisi = r.kondisi_hujan; e.update = r.diterima_server; });
-  lok.forEach(function (r) { var x = Lk(r.kode_event, r.lokasi); x.runoff = r.jam_runoff_mulai; x.berhenti = r.jam_runoff_berhenti; x.petugas = [r.petugas_sampel, r.petugas_data].filter(String).join(' / '); x.update = r.diterima_server; x.perangkat = r.perangkat; x.statusVideo = r.status_video; });
+  lok.forEach(function (r) { var x = Lk(r.kode_event, r.lokasi); x.runoff = r.jam_runoff_mulai; x.berhenti = r.jam_runoff_berhenti; x.petugas = r.petugas_lapangan || [r.petugas_sampel, r.petugas_data].filter(String).join(', '); x.update = r.diterima_server; x.perangkat = r.perangkat; x.statusVideo = r.status_video; });
   iv.forEach(function (r) { var x = Lk(r.kode_event, r.lokasi); x.total++; if (r.jam_aktual) x.botol++; if (r.diterima_server > x.update) x.update = r.diterima_server; });
   fb.forEach(function (r) { Lk(r.kode_event, r.lokasi).fb = r.jam_dibuat || 'ya'; });
   foto.forEach(function (r) { Lk(r.kode_event, r.lokasi).foto++; });
