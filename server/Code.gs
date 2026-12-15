@@ -9,7 +9,7 @@
  * Script Properties: CONFIG_ID (dibuat setup), MAX_PROJECTS (opsional, default 30).
  */
 
-var VERSION = 6;
+var VERSION = 7;
 var CONFIG_HEADER = ['id', 'nama', 'folder_id', 'spreadsheet_id', 'foto_folder_id', 'video_folder_id', 'salt', 'pin_tim_hash', 'pin_host_hash',
   'izin_foto', 'izin_video', 'video_max_mb', 'link_video_luar', 'aktif', 'dibuat', 'perangkat_pembuat', 'catatan', 'lokasi_json', 'tim_json', 'opsi_json', 'template_json', 'events_json', 'hapus_json'];
 var LOK_RE = /^[A-Z0-9]{1,8}$/;
@@ -60,6 +60,7 @@ function doPost(e) {
           case 'initVideo': out = a.p.izin_video === 'ya' ? initVideo_(a.p, req) : { ok: false, error: 'VIDEO_DISABLED' }; break;
           case 'finalizeVideo': out = finalizeVideo_(a.p, req); break;
           case 'deleteEvents': out = a.role === 'host' ? deleteEvents_(a.p, req) : { ok: false, error: 'HOST_ONLY' }; break;
+          case 'deleteProject': out = a.role === 'host' ? deleteProject_(a.p, req) : { ok: false, error: 'HOST_ONLY' }; break;
           case 'jadwal': out = jadwal_(a.p, req); break;
           case 'dashboard': out = a.role === 'host' ? dashboard_(a.p) : { ok: false, error: 'HOST_ONLY' }; break;
           default: out = { ok: false, error: 'UNKNOWN_ACTION' };
@@ -93,7 +94,7 @@ function createProject_(req) {
     var sh = configSheet_(), rows = readProjects_(sh);
     if (rows.some(function (r) { return r.id === id; })) return { ok: false, error: 'ID_TAKEN' };
     var max = Number(PropertiesService.getScriptProperties().getProperty('MAX_PROJECTS') || 30);
-    if (rows.length >= max) return { ok: false, error: 'SERVER_FULL' };
+    if (rows.filter(function (r) { return r.aktif !== 'dihapus'; }).length >= max) return { ok: false, error: 'SERVER_FULL' };
 
     var folder, ss;
     try {
@@ -123,6 +124,7 @@ function auth_(req) {
   var cache = CacheService.getScriptCache(), key = 'fail_' + dev + '_' + id, fails = Number(cache.get(key) || 0);
   if (fails >= FAIL_MAX) return { ok: false, error: 'LOCKED' };
   var p = ID_RE.test(id) ? readProjects_(configSheet_()).filter(function (r) { return r.id === id; })[0] : null;
+  if (p && p.aktif === 'dihapus') return { ok: false, error: 'PROJECT_DELETED' };
   var pin = String(req.pin || ''), role = null;
   if (p && p.aktif === 'ya') {
     if (hash_(p.salt, pin) === p.pin_host_hash) role = 'host';
@@ -252,30 +254,56 @@ function jadwal_(p, req) {
 function deleteEvents_(p, req) {
   var codes = req.all ? null : req.codes;
   if (!req.all && (!Array.isArray(codes) || !codes.length || codes.length > 200)) return { ok: false, error: 'BAD_EVENTS' };
-  var ss = SpreadsheetApp.openById(p.spreadsheet_id), lock = LockService.getScriptLock(), marked = 0, want = {};
+  var ss = SpreadsheetApp.openById(p.spreadsheet_id), lock = LockService.getScriptLock(), removed = 0, files = 0, want = {};
   if (codes) codes.forEach(function (c) { c = String(c || '').toUpperCase(); if (/^E\d{2,3}$/.test(c)) want[c] = 1; });
   lock.waitLock(25000);
   try {
     var sh0 = configSheet_(), cur = readProjects_(sh0).filter(function (r) { return r.id === p.id; })[0];
     if (!cur) return { ok: false, error: 'NOT_FOUND' };
     if (req.all) (parse_(cur.events_json) || []).forEach(function (x) { if (x && x.code) want[x.code] = 1; });
-    ss.getSheets().forEach(function (sh) {
-      if (sh.getName() === 'JADWAL' || sh.getLastRow() < 2) return;
+    var sheets = ss.getSheets().filter(function (sh) { return sh.getName() !== 'JADWAL' && sh.getName() !== 'INFO' && sh.getLastRow() >= 2; });
+    var data = sheets.map(function (sh) {
       var v = sh.getDataRange().getValues(), h = v[0].map(String), ce = h.indexOf('kode_event'), ck = sh.getName() === 'EVENT' ? h.indexOf('kunci') : -1;
-      if (ce < 0 && ck < 0) return;
-      if (req.all) v.slice(1).forEach(function (r) { var c = String(ce >= 0 ? r[ce] : r[ck]); if (/^E\d{2,3}$/.test(c)) want[c] = 1; });
-      var cd = h.indexOf('dihapus');
-      if (cd < 0) { cd = h.length; sh.getRange(1, cd + 1).setValue('dihapus'); }
-      var col = sh.getRange(2, cd + 1, v.length - 1, 1).getValues(), ch = false;
-      v.slice(1).forEach(function (r, i) { var c = String(ce >= 0 && r[ce] !== '' ? r[ce] : ck >= 0 ? r[ck] : ''); if (want[c] && col[i][0] !== 'ya') { col[i][0] = 'ya'; ch = true; marked++; } });
-      if (ch) sh.getRange(2, cd + 1, col.length, 1).setValues(col);
+      var code = function (r) { return String(ce >= 0 && r[ce] !== '' ? r[ce] : ck >= 0 ? r[ck] : ''); };
+      if (req.all) v.slice(1).forEach(function (r) { var c = code(r); if (/^E\d{2,3}$/.test(c)) want[c] = 1; });
+      return { sh: sh, v: v, h: h, code: (ce < 0 && ck < 0) ? null : code };
     });
+    data.forEach(function (d) {
+      if (!d.code) return;
+      var keep = [d.v[0]], gone = [];
+      d.v.slice(1).forEach(function (r) { (want[d.code(r)] ? gone : keep).push(r); });
+      if (!gone.length) return;
+      var fi = d.h.indexOf('drive_file_id');
+      if (fi >= 0) gone.forEach(function (r) { if (r[fi]) try { DriveApp.getFileById(String(r[fi])).setTrashed(true); files++; } catch (e) {} });
+      d.sh.getRange(1, 1, d.v.length, d.h.length).clearContent();
+      d.sh.getRange(1, 1, keep.length, d.h.length).setValues(keep);
+      removed += gone.length;
+    });
+    try { var fr = DriveApp.getFolderById(p.foto_folder_id); Object.keys(want).forEach(function (c) { var it = fr.getFoldersByName(safe_(c)); while (it.hasNext()) it.next().setTrashed(true); }); } catch (e) {}
     var hapus = parse_(cur.hapus_json) || [];
     Object.keys(want).forEach(function (c) { if (hapus.indexOf(c) < 0) hapus.push(c); });
     cur.hapus_json = JSON.stringify(hapus.slice(-500));
     cur.events_json = JSON.stringify((parse_(cur.events_json) || []).filter(function (x) { return !want[x.code]; }));
     sh0.getRange(cur._row, 1, 1, CONFIG_HEADER.length).setValues([CONFIG_HEADER.map(function (h) { return cur[h]; })]);
-    return { ok: true, role: 'host', deleted: Object.keys(want), marked: marked, project: publicProject_(cur, 'host') };
+    return { ok: true, role: 'host', deleted: Object.keys(want), rows: removed, files: files, project: publicProject_(cur, 'host') };
+  } finally { lock.releaseLock(); }
+}
+
+/* Hapus proyek (host + PIN host diketik ulang): spreadsheet, folder Foto & Video ke Sampah; baris konfigurasi dikosongkan, ID tetap terpakai. */
+function deleteProject_(p, req) {
+  if (hash_(p.salt, String(req.confirmPin || '')) !== p.pin_host_hash) return { ok: false, error: 'BAD_CONFIRM_PIN' };
+  var lock = LockService.getScriptLock(); lock.waitLock(25000);
+  try {
+    var sh = configSheet_(), cur = readProjects_(sh).filter(function (r) { return r.id === p.id; })[0];
+    if (!cur) return { ok: false, error: 'NOT_FOUND' };
+    [cur.spreadsheet_id, cur.foto_folder_id, cur.video_folder_id].forEach(function (id, i) {
+      if (!id) return;
+      try { (i === 0 ? DriveApp.getFileById(id) : DriveApp.getFolderById(id)).setTrashed(true); } catch (e) {}
+    });
+    CONFIG_HEADER.forEach(function (h) { if (h !== 'id' && h !== 'dibuat') cur[h] = ''; });
+    cur.aktif = 'dihapus'; cur.catatan = 'Dihapus host ' + new Date().toISOString();
+    sh.getRange(cur._row, 1, 1, CONFIG_HEADER.length).setValues([CONFIG_HEADER.map(function (h) { return cur[h]; })]);
+    return { ok: true, deleted: p.id };
   } finally { lock.releaseLock(); }
 }
 

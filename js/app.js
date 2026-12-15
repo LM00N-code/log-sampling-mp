@@ -41,7 +41,7 @@ function defaultState() {
 }
 let S = defaultState();
 let tab = "lapangan";
-const App = { persist: () => Store.save(S), onProject: () => { if (typeof _tplCache !== "undefined") _tplCache = null; if (!(document.activeElement && document.activeElement.matches("input,textarea,select"))) render(); } };
+const App = { onProjectDeleted: () => { const p = S.settings.project; if (!p) return; S.settings.project = null; S.settings.pin = ""; S.settings.localMode = false; Store.save(S); render(); toast(`Proyek ${p.id} sudah dihapus host. Data di HP ini masih tersimpan (bisa diekspor di Setelan).`); }, persist: () => Store.save(S), onProject: () => { if (typeof _tplCache !== "undefined") _tplCache = null; if (!(document.activeElement && document.activeElement.matches("input,textarea,select"))) render(); } };
 function save() { Store.save(S); Sync.schedule(); renderHeader(); }
 
 /* ================= Utilitas ================= */
@@ -246,10 +246,13 @@ function beep(n = 1, f = 880) {
     o.start(t); o.stop(t + 0.3);
   }
 }
-function buzz(p) { try { if (S.settings.getar && navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
+const canVibrate = typeof navigator.vibrate === "function";
+const noVibrateNote = () => canVibrate ? "" : `<p class="muted" style="margin:6px 0 0">Browser ini tidak mendukung getar (Safari/iPhone dan beberapa browser bawaan HP seperti Mi Browser). Di Android pakai Chrome; di iPhone hanya bunyi yang tersedia.</p>`;
+function vib(p) { try { return canVibrate ? navigator.vibrate(p) : false; } catch (e) { return false; } }
+function buzz(p) { if (S.settings.getar) vib(p); }
 function tallyFeedback(el) {
   const ms = +S.settings.getarTally || 0;
-  if (ms) buzz(ms);
+  if (ms) vib(ms);
   if (S.settings.bunyiTally && actx) { const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime; o.frequency.value = 1200; o.connect(g); g.connect(actx.destination); g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06); o.start(t); o.stop(t + 0.07); }
   el.animate([{ transform: "scale(0.92)", filter: "brightness(1.5)" }, { transform: "scale(1)", filter: "brightness(1)" }], { duration: 160 });
 }
@@ -558,7 +561,7 @@ function renderDataCards() {
     <div class="btnrow"><button data-act="copy-status" data-k="merah">Status MERAH</button><button data-act="copy-status" data-k="selesai">Status SELESAI</button></div>
   </div>
   <div class="card"><h2>Hapus data</h2>
-    <p class="muted" style="margin:0 0 8px">${S.settings.project && S.settings.project.role === "host" ? "Kamu host: event yang dihapus hilang dari HP seluruh tim dan dari Pantau." : "Hanya menghapus dari HP ini. Data di server tetap ada."}</p>
+    <p class="muted" style="margin:0 0 8px">${S.settings.project && S.settings.project.role === "host" ? "Kamu host: event yang dihapus hilang permanen untuk seluruh tim (HP, Pantau, spreadsheet, foto/video ke Sampah Drive)." : "Hanya menghapus dari HP ini. Data di server tetap ada."}</p>
     <div class="btnrow"><button class="bad" data-act="del-event">Hapus event ${esc(S.settings.cur.ev)}</button><button class="bad" data-act="wipe">Hapus semua data</button></div></div>`;
 }
 
@@ -669,13 +672,13 @@ function renderSetelan() {
   ${renderTemplateCard()}
   <div class="card"><h2>Peringatan</h2>
     <label class="chk"><input type="checkbox" data-bind="set:bunyi" ${s.bunyi ? "checked" : ""}>Bunyi</label>
-    <label class="chk"><input type="checkbox" data-bind="set:getar" ${s.getar ? "checked" : ""}>Getar</label>
+    <label class="chk"><input type="checkbox" data-bind="set:getar" ${s.getar ? "checked" : ""} ${canVibrate ? "" : "disabled"}>Getar</label>
     <label class="chk"><input type="checkbox" data-bind="set:wake" ${s.wake ? "checked" : ""}>Layar tetap menyala</label>
-    <button class="sm" data-act="test-alarm" style="margin-top:6px">Tes</button></div>
+    <button class="sm" data-act="test-alarm" style="margin-top:6px">Tes</button>${noVibrateNote()}</div>
   <div class="card"><h2>Tombol hitung</h2>
     <label>Getar</label><select data-bind="set:getarTally">${[["0", "Mati"], ["30", "Lemah"], ["60", "Sedang"], ["100", "Kuat"]].map(([v, t]) => `<option value="${v}" ${String(s.getarTally) === v ? "selected" : ""}>${t}</option>`).join("")}</select>
     <label class="chk" style="margin-top:8px"><input type="checkbox" data-bind="set:bunyiTally" ${s.bunyiTally ? "checked" : ""}>Bunyi klik</label>
-    <button class="sm" data-act="test-tally" style="margin-top:6px">Tes</button></div>
+    <button class="sm" data-act="test-tally" style="margin-top:6px">Tes</button>${noVibrateNote()}</div>
   ${renderDataCards()}
   <details class="card"><summary><b>Lanjutan</b></summary>
     <label style="margin-top:8px">Alamat server</label><input data-bind="set:endpoint" value="${esc(s.endpoint)}" placeholder="${esc(CONFIG.SERVER_URL || "https://script.google.com/macros/s/…/exec")}">
@@ -768,7 +771,11 @@ function renderProjectCard() {
       <label style="margin-top:6px">Batas ukuran video</label><select id="hMax">${[500, 1024, 2048, 4096].map((v) => `<option value="${v}" ${+p.video_max_mb === v ? "selected" : ""}>${v >= 1024 ? v / 1024 + " GB" : v + " MB"}</option>`).join("")}</select>
       <label style="margin-top:6px">Link folder video dosen</label><input id="hLink" value="${esc(p.link_video_luar)}" placeholder="https://drive.google.com/…">
       <label style="margin-top:6px">PIN tim baru</label><input id="hPin" type="password">
-      <button class="pri" style="margin-top:10px;width:100%" data-act="host-save">Simpan</button></div>`;
+      <button class="pri" style="margin-top:10px;width:100%" data-act="host-save">Simpan</button></div>
+    <div class="card"><h2>Hapus proyek</h2>
+      <p class="muted" style="margin:0 0 8px">Menghapus proyek <b>${esc(p.id)}</b> untuk seluruh tim: spreadsheet data, folder Foto, dan folder Video dipindah ke Sampah Google Drive (bisa dipulihkan 30 hari). Semua anggota otomatis keluar dari proyek.</p>
+      <label for="delPin">Ketik PIN host untuk konfirmasi</label><input id="delPin" type="password" autocomplete="off">
+      <button class="bad" style="margin-top:10px;width:100%" data-act="del-project">Hapus proyek ${esc(p.id)}</button></div>`;
   }
   return h;
 }
@@ -1044,7 +1051,7 @@ document.addEventListener("click", async (ev) => {
       const c = S.settings.cur.ev; if (!c) break;
       const host = S.settings.project && S.settings.project.role === "host";
       if (host) {
-        if (!confirm(`Hapus event ${c} untuk seluruh tim?\n\nEvent ini hilang dari HP semua anggota dan dari Pantau. Baris di spreadsheet ditandai "dihapus" (tidak dibuang), dan foto di Drive tetap ada.`)) break;
+        if ((prompt(`Hapus PERMANEN event ${c} untuk seluruh tim?\n\nEvent hilang dari HP semua anggota dan dari Pantau, barisnya dibuang dari spreadsheet, dan foto/videonya dipindah ke Sampah Drive.\n\nKetik HAPUS untuk melanjutkan.`) || "").trim().toUpperCase() !== "HAPUS") { toast("Dibatalkan"); break; }
         el.disabled = true;
         try { const j = await Sync.call({ action: "deleteEvents", codes: [c] }); S.settings.project = Object.assign(j.project, { role: "host" }); } catch (x) { el.disabled = false; toast("Gagal menghapus di server: " + x.message); break; }
         delLocalEvent(c); dash.data = null; save(); render(); toast(c + " dihapus untuk seluruh tim"); break;
@@ -1056,9 +1063,9 @@ document.addEventListener("click", async (ev) => {
     case "wipe": {
       const host = S.settings.project && S.settings.project.role === "host";
       if (host) {
-        const all = confirm("Hapus juga SEMUA event di server untuk seluruh tim?\n\nOK = hapus di server juga (hilang dari Pantau dan HP semua anggota; baris spreadsheet ditandai \"dihapus\").\nBatal = lanjut pilih hapus hanya di HP ini.");
+        const all = confirm("Hapus juga SEMUA event di server untuk seluruh tim?\n\nOK = hapus permanen di server (hilang dari Pantau dan HP semua anggota, baris spreadsheet dibuang, foto/video ke Sampah Drive).\nBatal = lanjut pilih hapus hanya di HP ini.");
         if (all) {
-          if (!confirm("Yakin hapus semua event untuk seluruh tim? Ini tidak bisa dibatalkan dari aplikasi.")) break;
+          if ((prompt("Ketik HAPUS untuk menghapus permanen semua event seluruh tim.") || "").trim().toUpperCase() !== "HAPUS") { toast("Dibatalkan"); break; }
           el.disabled = true;
           try { const j = await Sync.call({ action: "deleteEvents", all: true }); S.settings.project = Object.assign(j.project, { role: "host" }); } catch (x) { el.disabled = false; toast("Gagal menghapus di server: " + x.message); break; }
           dash.data = null;
@@ -1067,7 +1074,7 @@ document.addEventListener("click", async (ev) => {
       const keep = S.settings, keepJd = S.jadwal; S = defaultState(); S.jadwal = keepJd || {}; S.settings = Object.assign(S.settings, { nama: keep.nama, titik: keep.titik, device: keep.device, endpoint: keep.endpoint, pin: keep.pin, project: keep.project, localMode: keep.localMode, ahLok: keep.ahLok, jarak: keep.jarak, template: keep.template, lokasiList: keep.lokasiList, saya: keep.saya });
       await Store.fotoClear(); Sync.setState(S); save(); render(); break;
     }
-    case "test-tally": tallyFeedback(el); break;
+    case "test-tally": tallyFeedback(el); if (+S.settings.getarTally && !vib(+S.settings.getarTally)) toast(canVibrate ? "Getar diblokir. Cek mode senyap, getaran sentuh di pengaturan HP, atau pakai Chrome" : "Browser ini tidak mendukung getar"); break;
     case "ob-change-id": obPrefill = ""; render(); break;
     case "copy-invite": {
       const p = S.settings.project; if (!p) break;
@@ -1138,6 +1145,16 @@ document.addEventListener("click", async (ev) => {
       }
       break;
     }
+    case "del-project": {
+      const p = S.settings.project, pin = ($("#delPin") || {}).value || "";
+      if (!p || p.role !== "host") break;
+      if (!pin) { toast("Ketik PIN host dulu"); $("#delPin").focus(); break; }
+      if (!confirm(`Hapus proyek ${p.id} secara permanen untuk seluruh tim? Data di HP ini juga dihapus.`)) break;
+      el.disabled = true;
+      try { await Sync.call({ action: "deleteProject", confirmPin: pin }); } catch (x) { el.disabled = false; toast(x.message); break; }
+      const keep = S.settings; S = defaultState(); S.settings.device = keep.device; S.settings.endpoint = keep.endpoint;
+      await Store.fotoClear(); Sync.setState(S); save(); tab = "lapangan"; render(); toast(`Proyek ${p.id} dihapus`); break;
+    }
     case "leave-project": {
       const unsent = Sync.status.pendingData || Sync.status.pendingFoto;
       if (!confirm(`Keluar dari proyek ${S.settings.project.id}?${unsent ? " Masih ada data/foto yang BELUM terkirim dan tidak akan dikirim sampai kamu gabung lagi." : ""} Data di HP ini tetap tersimpan.`)) break;
@@ -1153,7 +1170,7 @@ document.addEventListener("click", async (ev) => {
     }
     case "vid-pick": vidKey = el.dataset.key; $("#videoInput").click(); break;
     case "vid-cancel": Video.cancel(); break;
-    case "test-alarm": beep(2); buzz([200, 100, 200]); toast("Kalau tidak terdengar, cek volume dan mode senyap"); break;
+    case "test-alarm": { beep(2); const ok = S.settings.getar ? vib([200, 100, 200]) : true; toast(!ok ? (canVibrate ? "Bunyi diputar, tapi getar diblokir. Cek mode senyap/hemat baterai atau pakai Chrome" : "Bunyi diputar. Browser ini tidak mendukung getar") : "Kalau tidak terdengar, cek volume dan mode senyap"); break; }
   }
 });
 
